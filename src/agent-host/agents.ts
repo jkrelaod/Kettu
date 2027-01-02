@@ -5333,6 +5333,7 @@ export class AgentManager {
     this.configWatch.clearOpenCodeRuntimeState(slot)
     this.configWatch.clearCodexRuntimeState(slot)
     this.configWatch.clearClaudeRuntimeState(slot)
+    slot.droidRuntimeKeyToken = null
     slot.proxyRestartPending = false
     slot.unhealthyRestartPending = false
     return unresponsiveReason

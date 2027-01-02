@@ -212,16 +212,29 @@ export function equivalentCustomHeaders(
   return true
 }
 
-/** True when `existing` serves `discovered.protocol` at the same endpoint, `authKind`, and headers. */
+/** True when an existing provider model can route over `protocol` (unrestricted or explicitly listed). */
+export function existingModelSupportsProtocol(
+  model: { protocols?: readonly ProviderProtocol[] },
+  protocol: ProviderProtocol,
+): boolean {
+  return !model.protocols || model.protocols.length === 0 || model.protocols.includes(protocol)
+}
+
+/**
+ * True when `existing` serves `discovered.protocol` at the same endpoint, `authKind`, and headers,
+ * and none of `discovered.modelIds` collide with an existing model restricted to a different protocol.
+ */
 export function canReuseProviderForMerge(
   existing: Pick<ModelProvider, 'endpoints' | 'authKind' | 'headers'> & {
     kind?: ModelProvider['kind']
+    models?: readonly { id: string; protocols?: readonly ProviderProtocol[] }[]
   },
   discovered: {
     protocol: ProviderProtocol
     baseUrl: string
     authKind: ProviderAuthKind
     headers?: Readonly<Record<string, string>>
+    modelIds?: readonly string[]
   },
 ): boolean {
   if (existing.kind === 'plugin') return false
@@ -234,15 +247,27 @@ export function canReuseProviderForMerge(
     return false
   }
   if (existing.authKind !== discovered.authKind) return false
-  return equivalentCustomHeaders(existing.headers, discovered.headers)
+  if (!equivalentCustomHeaders(existing.headers, discovered.headers)) return false
+  if (existing.models && discovered.modelIds && discovered.modelIds.length > 0) {
+    const byId = new Map(existing.models.map((m) => [m.id, m]))
+    for (const id of discovered.modelIds) {
+      const stored = byId.get(id)
+      if (stored && !existingModelSupportsProtocol(stored, discovered.protocol)) {
+        return false
+      }
+    }
+  }
+  return true
 }
 
 /**
  * True when `item` matches a provider already bound to the agent and every discovered model in
- * `item.modelIds` (when present) is already stored on that provider.
+ * `item.modelIds` (when present) is already stored on that provider with a compatible route.
  */
 export function shouldSuppressBoundDiscoveredProvider(
-  item: Pick<DiscoveredConfigProvider, 'matchedProviderId' | 'modelIds'>,
+  item: Pick<DiscoveredConfigProvider, 'matchedProviderId' | 'modelIds'> & {
+    protocol?: ProviderProtocol
+  },
   boundIds: ReadonlySet<string>,
   existingProviders: readonly Pick<ModelProvider, 'id' | 'models'>[],
 ): boolean {
@@ -250,8 +275,12 @@ export function shouldSuppressBoundDiscoveredProvider(
   if (!item.modelIds || item.modelIds.length === 0) return true
   const existing = existingProviders.find((p) => p.id === item.matchedProviderId)
   if (!existing) return false
-  const have = new Set(existing.models.map((m) => m.id))
-  return item.modelIds.every((id) => have.has(id))
+  const byId = new Map(existing.models.map((m) => [m.id, m]))
+  return item.modelIds.every((id) => {
+    const stored = byId.get(id)
+    if (!stored) return false
+    return item.protocol ? existingModelSupportsProtocol(stored, item.protocol) : true
+  })
 }
 
 /** 为各智能体配置表生成稳定且安全的 Kettu 托管服务商键名。 */

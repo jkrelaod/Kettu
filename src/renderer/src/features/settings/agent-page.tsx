@@ -323,7 +323,7 @@ function AgentPageBody({ status }: { status: AgentStatus }) {
     !!status.isolation ||
     status.authMethods.some((m) => m.type === 'env' && (m.envVars?.length ?? 0) > 0) ||
     !!terminalSignIn ||
-    (localConfigAccount && agentSignIns.length > 0) ||
+    (localConfigAccount && !status.disabled && agentSignIns.length > 0) ||
     (status.canLogout && status.signIn === 'signed-in')
   const signInPage = useSignInPage(hostId, status.id)
 
@@ -581,7 +581,7 @@ function AgentPageBody({ status }: { status: AgentStatus }) {
                     )}
                   {(isAntigravity ||
                     terminalSignIn ||
-                    (localConfigAccount && agentSignIns.length > 0) ||
+                    (localConfigAccount && !status.disabled && agentSignIns.length > 0) ||
                     (status.canLogout && status.signIn === 'signed-in')) && (
                     <RowFrame
                       text={

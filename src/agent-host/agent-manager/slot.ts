@@ -512,8 +512,12 @@ export class Slot {
   readonly droidReconcilers = new Set<() => Promise<void>>()
   /** True once Factory Droid has been confirmed to have no active Factory subscription plan. */
   droidNoPlanConfirmed = false
-  /** True once the one-shot cold keyless OAuth verification check has run for this slot. */
+  /** True once the one-shot cold keyless OAuth verification check reached a conclusive result. */
   droidColdAuthChecked = false
+  /** Consecutive transient failure/timeout count for cold keyless OAuth checks. */
+  droidColdAuthFailures = 0
+  /** Earliest timestamp (epoch ms) for the next cold keyless OAuth retry after a transient error. */
+  droidColdAuthNextAt = 0
   /** In-flight one-shot cold keyless OAuth check, if any. */
   droidColdAuthRun: Promise<void> | null = null
   /** Last observed ZCode `provider_config.json` stat fingerprint reflected in cached options. */

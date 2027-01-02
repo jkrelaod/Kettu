@@ -39,7 +39,7 @@ const SENSITIVE_AUTH_HEADER_RE =
   /(?:^|[_-])(?:api[_-]?key|apikey|token|secret|password|passwd|passphrase|credential|private[_-]?key|auth|authorization|bearer|cookie|session[_-]?key|gateway[_-]?key|access[_-]?key|client[_-]?secret|pat|jwt)(?:$|[_-])/i
 
 const SENSITIVE_QUERY_PARAM_RE =
-  /^(?:api[_-]?key|apikey|key|token|access[_-]?token|auth[_-]?token|secret|password|passwd|client[_-]?secret|jwt|sig|signature)$/i
+  /^(?:api[_-]?key|apikey|x-api-key|key|token|access[_-]?token|auth[_-]?token|auth|authorization|secret|password|passwd|client[_-]?secret|jwt|sig|signature)$/i
 
 /** Maximum `.factory/settings.json` byte size read into memory before rejecting as malformed. */
 const MAX_DROID_SETTINGS_BYTES = 2 * 1024 * 1024
@@ -52,6 +52,20 @@ function hasControlOrLoneSurrogate(value: string): boolean {
     if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) return true
   }
   return LONE_SURROGATE_RE.test(value)
+}
+
+function sanitizeDisplayName(raw: string, fallback: string): string {
+  if (!hasControlOrLoneSurrogate(raw)) return raw
+  let out = ''
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i)
+    out += code <= 0x1f || (code >= 0x7f && code <= 0x9f) ? ' ' : raw[i]!
+  }
+  const cleaned = out
+    .replace(new RegExp(LONE_SURROGATE_RE.source, 'g'), '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return cleaned || fallback
 }
 
 type ConfigChoice = NonNullable<ConfigOption['choices']>[number]
@@ -116,6 +130,8 @@ export interface DroidSettingsReadResult {
   exists: boolean
   mtimeMs: number
   error?: boolean
+  /** Deterministic content error (corrupt JSON or oversized file) for this stat fingerprint. */
+  parseError?: boolean
 }
 
 export interface DroidSettingsSecretReadResult extends DroidSettingsReadResult {
@@ -624,11 +640,12 @@ function parseDroidSettingsInternal(
     const model = (rawModel ?? rawId!.replace(/^custom:/i, '')).trim()
     if (!model || hasControlOrLoneSurrogate(model) || isUnsafeObjectKey(model)) continue
 
-    const displayName =
+    const rawDisplayName =
       nonEmptyString(item.displayName) ??
       nonEmptyString(item.display_name) ??
       nonEmptyString(item.name) ??
       model
+    const displayName = sanitizeDisplayName(rawDisplayName, model)
 
     let id: string
     if (rawId) {
@@ -780,6 +797,7 @@ export async function readDroidSettings(
     exists: full.exists,
     mtimeMs: full.mtimeMs,
     ...(full.error ? { error: true } : {}),
+    ...(full.parseError ? { parseError: true } : {}),
   }
 }
 
@@ -820,6 +838,7 @@ export async function readDroidSettingsWithSecrets(
         exists: true,
         mtimeMs: info.mtimeMs,
         error: true,
+        parseError: true,
       }
     }
     let content: string
@@ -847,6 +866,7 @@ export async function readDroidSettingsWithSecrets(
         exists: true,
         mtimeMs: info.mtimeMs,
         error: true,
+        parseError: true,
       }
     }
     const { settings, entries, parseError } = parseDroidSettingsInternal(content, options)
@@ -859,6 +879,7 @@ export async function readDroidSettingsWithSecrets(
         exists: true,
         mtimeMs: info.mtimeMs,
         error: true,
+        parseError: true,
       }
     }
     return {
@@ -1083,14 +1104,12 @@ export function mergeDroidCustomModelsIntoConfig(
     choices.push(toCustomModelChoice(model))
   }
 
-  if (choices.length === 0) return [...liveConfig]
-
   const liveValue = typeof liveModel.value === 'string' ? liveModel.value : ''
   const value =
     choices.some((c) => c.value === liveValue) ||
     (options?.preserveUnmatchedValue === true && liveValue !== '')
       ? liveValue
-      : (choices[0]?.value ?? liveModel.value)
+      : (choices[0]?.value ?? '')
 
   return liveConfig.map((opt, idx) => (idx === modelIndex ? { ...liveModel, value, choices } : opt))
 }
@@ -1218,11 +1237,21 @@ export function reconcileDroidNoPlanSessionConfig(
       ? liveValue
       : preferredModel
 
-  const next = liveConfig.map((opt, idx) =>
+  const switchedModel = !keepsLive && effectiveValue !== liveValue
+  let next = liveConfig.map((opt, idx) =>
     idx === modelIndex ? { ...liveModel, value: effectiveValue, choices } : opt,
   )
 
-  if (synthesizeMissing && !next.some((opt) => opt.category === 'thought_level')) {
+  if (switchedModel) {
+    // Strip the discarded official model's thought_level and recompute for the replacement custom
+    // model (omitting it when unsupported) so hidden probes never leak official effort levels.
+    next = next.filter((opt) => opt.category !== 'thought_level' && opt.id !== 'reasoning_effort')
+    const targetCustom = byId.get(effectiveValue)
+    const effort = targetCustom
+      ? buildEffortOptionForCustomModel(targetCustom, settings.defaultReasoningEffort)
+      : null
+    if (effort) next.push(effort)
+  } else if (synthesizeMissing && !next.some((opt) => opt.category === 'thought_level')) {
     const targetCustom = byId.get(keepsLive ? liveValue : preferredModel)
     const effort = targetCustom
       ? buildEffortOptionForCustomModel(targetCustom, settings.defaultReasoningEffort)

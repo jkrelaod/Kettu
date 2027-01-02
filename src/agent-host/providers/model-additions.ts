@@ -8,6 +8,7 @@ import {
   type ProviderUpdatePatch,
 } from '@shared/providers'
 import { HostError } from '../errors'
+import { existingModelSupportsProtocol } from './backup'
 import { storedModel } from './model-facts'
 import type { StoredProvider } from './stored-file'
 import { validateModel } from './validate'
@@ -71,11 +72,27 @@ export function appendMissingModels(
   current: readonly ProviderModel[],
   incoming: readonly ProviderModel[],
 ): ProviderModel[] | null {
-  const seen = new Set(current.map((model) => model.id))
+  const existingById = new Map(current.map((model) => [model.id, model]))
+  const seen = new Set(existingById.keys())
   const added: ProviderModel[] = []
   for (const item of incoming) {
     const trimmedId = typeof item.id === 'string' ? item.id.trim() : ''
-    if (!trimmedId || seen.has(trimmedId)) continue
+    if (!trimmedId) continue
+    if (seen.has(trimmedId)) {
+      const existing = existingById.get(trimmedId)
+      if (
+        existing &&
+        item.protocols &&
+        item.protocols.length > 0 &&
+        item.protocols.some((p) => !existingModelSupportsProtocol(existing, p))
+      ) {
+        throw new HostError(
+          'invalid_params',
+          `Model "${trimmedId}" already exists with an incompatible protocol route.`,
+        )
+      }
+      continue
+    }
     const sanitizedName =
       item.name !== undefined ? sanitizeImportedModelName(item.name, trimmedId) : undefined
     const validated = validateModel({

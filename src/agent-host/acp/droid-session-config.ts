@@ -141,6 +141,7 @@ export class DroidSessionConfig {
   private readonly providerSessionIds = new Set<string>()
   private readonly liveSessions = new Map<string, TrackedDroidSession>()
   private readonly rawModelOptions = new Map<string, ConfigOption>()
+  private readonly configQueues = new Map<string, Promise<void>>()
   private readonly promptEndTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly targetReconcileTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private unregisterReconciler: (() => void) | null = null
@@ -232,10 +233,39 @@ export class DroidSessionConfig {
     }
   }
 
+  /** Runs Droid config mutations for a session strictly one at a time so prompts wait for switches. */
+  serializeConfig<T>(sessionId: string, run: () => Promise<T>): Promise<T> {
+    const previous = this.configQueues.get(sessionId)
+    const result = previous ? previous.then(run) : run()
+    const tail = result.then(
+      () => {},
+      () => {},
+    )
+    this.configQueues.set(sessionId, tail)
+    void tail.finally(() => {
+      if (this.configQueues.get(sessionId) === tail) this.configQueues.delete(sessionId)
+    })
+    return result
+  }
+
+  hasPendingConfig(sessionId: string): boolean {
+    return this.configQueues.has(sessionId)
+  }
+
+  async waitForPendingConfig(sessionId: string): Promise<void> {
+    for (;;) {
+      const queued = this.configQueues.get(sessionId)
+      if (!queued) return
+      await queued
+      if (this.configQueues.get(sessionId) === queued) return
+    }
+  }
+
   forgetSession(sessionId: string): void {
     this.providerSessionIds.delete(sessionId)
     this.liveSessions.delete(sessionId)
     this.rawModelOptions.delete(sessionId)
+    this.configQueues.delete(sessionId)
     this.cancelSessionTimers(sessionId)
   }
 
@@ -296,6 +326,7 @@ export class DroidSessionConfig {
     this.providerSessionIds.clear()
     this.liveSessions.clear()
     this.rawModelOptions.clear()
+    this.configQueues.clear()
     this.cachedSettings = null
     this.knownCustomIds.clear()
     this.reconcileQueued = false
@@ -304,7 +335,8 @@ export class DroidSessionConfig {
     this.unregisterReconciler = null
   }
 
-  filter(mapped: ConfigOption[], sessionId?: string): ConfigOption[] {
+  filter(mapped: ConfigOption[], sessionId?: string, options?: SessionOptions): ConfigOption[] {
+    if (sessionId && options) this.noteSessionOptions(sessionId, options)
     if (sessionId && this.providerSessionIds.has(sessionId)) return mapped
     if (sessionId) {
       const tracked = this.liveSessions.get(sessionId)
@@ -488,8 +520,14 @@ export class DroidSessionConfig {
           previousCustomIds: this.knownCustomIds,
         })
       } else {
-        if (settings.customModels.length === 0) continue
-        if (this.isSessionBusy(tracked, target)) {
+        if (settings.customModels.length === 0) {
+          // Drop stale deleted custom choices from open no-plan sessions instead of leaving them selectable.
+          tracked.deferredSwitchPending = false
+          next = mergeDroidCustomModelsIntoConfig(current, settings, {
+            preserveUnmatchedValue: true,
+            previousCustomIds: this.knownCustomIds,
+          })
+        } else if (this.isSessionBusy(tracked, target)) {
           const preview = reconcileDroidNoPlanSessionConfig(current, settings, {
             preserveUnmatchedValue: true,
             synthesizeMissing: false,

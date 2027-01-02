@@ -450,17 +450,29 @@ export const HERMES_OPTIONS_FRESHNESS: OptionsFreshness = {
   },
 }
 
+const MAX_COLD_AUTH_RETRIES = 3
+const COLD_AUTH_BASE_BACKOFF_MS = 2_000
+const COLD_AUTH_MAX_BACKOFF_MS = 60_000
+
 /**
- * Schedules a single non-blocking background auth check for an unverified cold keyless Droid slot
+ * Schedules a non-blocking background auth check for an unverified cold keyless Droid slot
  * that already imported local `customModels`. Promotes to official + custom models if an existing
- * OAuth sign-in is detected, and stops the idle process once confirmed unauthenticated/unsupported
- * so subsequent reads never launch Droid again.
+ * OAuth sign-in is detected, restores slot state and backs off on transient failures, and stops
+ * the idle process once conclusively unauthenticated/unsupported without interrupting active
+ * sign-ins or session openings.
  */
-function scheduleColdKeylessDroidAuthCheck(host: ConfigWatchHost, slot: Slot): void {
+function scheduleColdKeylessDroidAuthCheck(
+  watch: ConfigWatch,
+  host: ConfigWatchHost,
+  slot: Slot,
+): void {
   if (
     slot.droidColdAuthChecked ||
+    slot.droidColdAuthRun !== null ||
     slot.droidNoPlanConfirmed ||
     slot.signIn === 'required' ||
+    slot.droidColdAuthFailures >= MAX_COLD_AUTH_RETRIES ||
+    Date.now() < slot.droidColdAuthNextAt ||
     host.stopped() ||
     host.isDisabled(slot.id) ||
     host.usageLimits.droid.hasFactoryKey(slot) ||
@@ -468,30 +480,64 @@ function scheduleColdKeylessDroidAuthCheck(host: ConfigWatchHost, slot: Slot): v
   ) {
     return
   }
-  slot.droidColdAuthChecked = true
+  const recordFailure = (): void => {
+    slot.droidColdAuthFailures++
+    const delay = Math.min(
+      COLD_AUTH_MAX_BACKOFF_MS,
+      COLD_AUTH_BASE_BACKOFF_MS * 2 ** (slot.droidColdAuthFailures - 1),
+    )
+    slot.droidColdAuthNextAt = Date.now() + delay
+  }
   const run = (async () => {
-    const wasRunning = slot.runtime !== null
+    const wasRunning = slot.runtime !== null || slot.starting !== null
+    const putBack = watch.beforeOptionsStart(slot)
     let runtime
     try {
       runtime = slot.runtime ?? (await host.ensureReady(slot.id))
     } catch {
+      putBack()
+      recordFailure()
       return
     }
     if (host.stopped() || slot.runtime !== runtime) return
-    if (runtime.init.capabilities.authStatus && runtime.connection.readAuthStatus) {
+    let statusFailed = false
+    // A fresh `ensureReady()` already runs initial `auth/status` when supported; only force a
+    // read if the runtime was already running or initial status has not produced a conclusion.
+    const needsStatusRead =
+      runtime.init.capabilities.authStatus &&
+      runtime.connection.readAuthStatus &&
+      (wasRunning || !slot.droidColdAuthChecked)
+    if (needsStatusRead) {
       await withOperationTimeout(
-        runtime.connection.readAuthStatus({ force: true }),
+        runtime.connection.readAuthStatus!({ force: true }),
         host.timings.accountReadMs,
         `auth/status timed out after ${host.timings.accountReadMs}ms`,
-      ).catch(() => {})
+      ).catch(() => {
+        statusFailed = true
+      })
     }
     if (host.stopped()) return
+    if (statusFailed) {
+      recordFailure()
+    } else {
+      slot.droidColdAuthChecked = true
+      slot.droidColdAuthFailures = 0
+      slot.droidColdAuthNextAt = 0
+    }
     if (host.usageLimits.droid.hasPlan(slot)) {
       await host.readOptions(slot.id).catch(() => {})
       return
     }
-    if (!wasRunning && slot.runtime === runtime && liveSessionCount(slot, host.hooks()) === 0) {
+    if (
+      !wasRunning &&
+      slot.runtime === runtime &&
+      liveSessionCount(slot, host.hooks()) === 0 &&
+      slot.signInAbort === null &&
+      slot.openings.size === 0
+    ) {
       await host.stopProcess(slot).catch(() => {})
+    } else if (!wasRunning && slot.runtime === runtime) {
+      host.sessionsChanged(slot.id)
     }
   })().finally(() => {
     if (slot.droidColdAuthRun === run) slot.droidColdAuthRun = null
@@ -527,7 +573,7 @@ export const DROID_OPTIONS_FRESHNESS: OptionsFreshness = {
       if (!known() || check.stale || force) {
         await host.usageLimits.droid.importCustomModels(slot, log)
       }
-      if (!force && !hasFactoryKey) scheduleColdKeylessDroidAuthCheck(host, slot)
+      if (!force && !hasFactoryKey) scheduleColdKeylessDroidAuthCheck(watch, host, slot)
       return
     }
     if (!force && slot.signIn === 'required') return
@@ -614,14 +660,14 @@ export const DROID_OPTIONS_FRESHNESS: OptionsFreshness = {
     if (check.planState === 'no-plan' && check.hasCustomModels) {
       if (!start && host.hooks().optionsKnown(slot.id) && !check.stale) {
         if (!host.usageLimits.droid.hasFactoryKey(slot)) {
-          scheduleColdKeylessDroidAuthCheck(host, slot)
+          scheduleColdKeylessDroidAuthCheck(watch, host, slot)
         }
         return null
       }
       const imported = await host.usageLimits.droid.importCustomModels(slot, log)
       if (imported) watch.forgetOptionsFailures(slot)
       if (!host.usageLimits.droid.hasFactoryKey(slot)) {
-        scheduleColdKeylessDroidAuthCheck(host, slot)
+        scheduleColdKeylessDroidAuthCheck(watch, host, slot)
       }
       return imported
     }

@@ -328,12 +328,14 @@ export async function scanDroidDiscoveredProviders(
     usedConfigKeys.add(configKey)
     const primaryFieldPrefix = `customModels[${primary.rawIndex}]`
     const primaryAuth = resolveDroidEntryAuth(primary, group.protocol, primaryFieldPrefix)
+    const discoveredModelIds = models.map((m) => m.id)
     const compatibleExisting = ctx.existingProviders.filter((p) =>
       canReuseProviderForMerge(p, {
         protocol: group.protocol,
         baseUrl: group.baseUrl,
         authKind: group.authKind,
         headers: group.headers,
+        modelIds: discoveredModelIds,
       }),
     )
     const matchedExisting = await matchExistingProvider(

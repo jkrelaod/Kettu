@@ -1073,10 +1073,7 @@ export class AcpV2Connection implements AgentConnection {
     if (this.cursor) return normalizeCursorConfig(mapped, this.cursorBooleanSelects)
     if (this.agy) return sanitizeAgyModelChoices(mapped)
     if (this.devin) return nameDevinModels(mapped, this.devinEfforts)
-    if (this.droid) {
-      if (sid && opts) this.droidConfig.noteSessionOptions(sid, opts)
-      return this.droidConfig.filter(mapped, sid)
-    }
+    if (this.droid) return this.droidConfig.filter(mapped, sid, opts)
     return mapped
   }
 
@@ -2925,11 +2922,6 @@ export class AcpV2Connection implements AgentConnection {
     }
   }
 
-  /**
-   * Aligns a provider session's ACP model config option with the model its launch names
-   * (`acpModel`, and `GEMINI_MODEL` for Gemini CLI) when the harness reports a different default
-   * after `session/new` / `load` / `resume` / `fork`.
-   */
   private finalizeSetupConfig(sid: string, config: ConfigOption[], options: SessionOptions): void {
     if (!options.hidden) {
       this.rememberAgyMode(sid, config)
@@ -2938,6 +2930,7 @@ export class AcpV2Connection implements AgentConnection {
     this.noteCodebuddyUnsyncedModel(sid, config, options)
   }
 
+  /** Aligns a provider or Droid session's ACP model config option after session setup. */
   private openedProviderModel(
     sessionId: string,
     config: ConfigOption[],
@@ -3528,15 +3521,18 @@ export class AcpV2Connection implements AgentConnection {
     }
     if (this.agy && this.agyHidden.has(sessionId)) this.agyDirtyHidden.add(sessionId)
     const run = this.runOf(sessionId)
-    if (this.agy || (this.codebuddy && this.codebuddyUnsyncedModels.has(sessionId))) {
+    const waitDroid = this.droid && this.droidConfig.hasPendingConfig(sessionId)
+    if (waitDroid || this.agy || (this.codebuddy && this.codebuddyUnsyncedModels.has(sessionId))) {
       const { pending, settled } = this.beginPendingPrompt(run)
       try {
         const prep = (
-          this.agy
-            ? this.reattachAgyAfterServerRestart(sessionId, () => pending.settled).then(() =>
-                this.ensureAgyModelBeforePrompt(sessionId, () => pending.settled),
-              )
-            : this.ensureCodebuddyModelBeforePrompt(sessionId, () => pending.settled)
+          waitDroid
+            ? this.droidConfig.waitForPendingConfig(sessionId)
+            : this.agy
+              ? this.reattachAgyAfterServerRestart(sessionId, () => pending.settled).then(() =>
+                  this.ensureAgyModelBeforePrompt(sessionId, () => pending.settled),
+                )
+              : this.ensureCodebuddyModelBeforePrompt(sessionId, () => pending.settled)
         ).then(() => 'ready' as const)
         // Avoid unhandled rejections if cancellation settles before an in-flight fallback fails.
         prep.catch(() => {})
@@ -3897,106 +3893,109 @@ export class AcpV2Connection implements AgentConnection {
     )
   }
 
-  async setConfigOption(
+  setConfigOption(
     sessionId: string,
     optionId: string,
     value: string | boolean,
   ): Promise<ConfigOption[]> {
-    const isAgyModelSwitch =
-      this.agy && isAgyModelOptionId(optionId, this.knownAgyConfig(sessionId))
-    if (isAgyModelSwitch && !isValidAgyModelId(value)) {
-      throw new AgentRequestError(
-        'agent_error',
-        t('antigravity.model.invalid', { model: String(value) }),
-      )
-    }
-    const knownConfig = this.targets.get(sessionId)?.context().thread.session.config ?? []
-    const isModeSwitch =
-      optionId === 'mode' ||
-      this.modeOptionIds.get(sessionId) === optionId ||
-      knownConfig.some((option) => option.id === optionId && option.category === 'mode') ||
-      (this.agy &&
-        (this.agyModes.get(sessionId)?.id === optionId ||
-          this.knownAgyConfig(sessionId).some(
-            (option) => option.id === optionId && option.category === 'mode',
-          )))
-    const isCodebuddyModelSwitch =
-      this.codebuddy &&
-      typeof value === 'string' &&
-      (optionId === 'model' ||
-        this.codebuddyUnsyncedModels.get(sessionId)?.optionId === optionId ||
-        knownConfig.some((option) => option.id === optionId && option.category === 'model'))
-    if (isCodebuddyModelSwitch) {
-      const syncing = this.codebuddySyncInFlight.get(sessionId)
-      if (syncing) await syncing.catch(() => {})
-    } else if (
-      this.codebuddy &&
-      this.codebuddyUnsyncedModels.has(sessionId) &&
-      isCodebuddyModelDependentOption(optionId, knownConfig)
-    ) {
-      await this.syncCodebuddyModel(sessionId)
-    }
-    const wireValue = this.cursor
-      ? encodeCursorConfigValue(optionId, value, this.cursorBooleanSelects)
-      : value
-    let response
-    try {
-      response = await this.call(() =>
-        this.connection.agent.request(
-          methods.agent.session.setConfigOption,
-          typeof wireValue === 'boolean'
-            ? { sessionId, configId: optionId, type: 'boolean' as const, value: wireValue }
-            : { sessionId, configId: optionId, type: 'id' as const, value: wireValue },
-        ),
-      )
-    } catch (error) {
-      if (isAgyModelSwitch && isAgyPoisonedModelError(error)) {
-        this.agyPoisonedSessions.add(sessionId)
+    const run = async (): Promise<ConfigOption[]> => {
+      const isAgyModelSwitch =
+        this.agy && isAgyModelOptionId(optionId, this.knownAgyConfig(sessionId))
+      if (isAgyModelSwitch && !isValidAgyModelId(value)) {
+        throw new AgentRequestError(
+          'agent_error',
+          t('antigravity.model.invalid', { model: String(value) }),
+        )
       }
-      throw error
-    }
-    if (isCodebuddyModelSwitch) {
-      this.markCodebuddyModelSynced(sessionId)
-    }
-    let mapped = this.mapConfig(response.configOptions, sessionId)
-    if (this.agy) {
-      if (isAgyModelSwitch) {
-        const { config: clampedConfig, clamped } = clampConfigThoughtLevel(mapped)
-        if (clamped) {
-          try {
-            const effortRes = await this.call(() =>
-              this.connection.agent.request(methods.agent.session.setConfigOption, {
-                sessionId,
-                configId: clamped.id,
-                type: 'id' as const,
-                value: clamped.value,
-              }),
-            )
-            mapped = clampConfigThoughtLevel(this.mapConfig(effortRes.configOptions)).config
-          } catch {
-            mapped = clampedConfig
+      const knownConfig = this.targets.get(sessionId)?.context().thread.session.config ?? []
+      const isModeSwitch =
+        optionId === 'mode' ||
+        this.modeOptionIds.get(sessionId) === optionId ||
+        knownConfig.some((option) => option.id === optionId && option.category === 'mode') ||
+        (this.agy &&
+          (this.agyModes.get(sessionId)?.id === optionId ||
+            this.knownAgyConfig(sessionId).some(
+              (option) => option.id === optionId && option.category === 'mode',
+            )))
+      const isCodebuddyModelSwitch =
+        this.codebuddy &&
+        typeof value === 'string' &&
+        (optionId === 'model' ||
+          this.codebuddyUnsyncedModels.get(sessionId)?.optionId === optionId ||
+          knownConfig.some((option) => option.id === optionId && option.category === 'model'))
+      if (isCodebuddyModelSwitch) {
+        const syncing = this.codebuddySyncInFlight.get(sessionId)
+        if (syncing) await syncing.catch(() => {})
+      } else if (
+        this.codebuddy &&
+        this.codebuddyUnsyncedModels.has(sessionId) &&
+        isCodebuddyModelDependentOption(optionId, knownConfig)
+      ) {
+        await this.syncCodebuddyModel(sessionId)
+      }
+      const wireValue = this.cursor
+        ? encodeCursorConfigValue(optionId, value, this.cursorBooleanSelects)
+        : value
+      let response
+      try {
+        response = await this.call(() =>
+          this.connection.agent.request(
+            methods.agent.session.setConfigOption,
+            typeof wireValue === 'boolean'
+              ? { sessionId, configId: optionId, type: 'boolean' as const, value: wireValue }
+              : { sessionId, configId: optionId, type: 'id' as const, value: wireValue },
+          ),
+        )
+      } catch (error) {
+        if (isAgyModelSwitch && isAgyPoisonedModelError(error)) {
+          this.agyPoisonedSessions.add(sessionId)
+        }
+        throw error
+      }
+      if (isCodebuddyModelSwitch) {
+        this.markCodebuddyModelSynced(sessionId)
+      }
+      let mapped = this.mapConfig(response.configOptions, sessionId)
+      if (this.agy) {
+        if (isAgyModelSwitch) {
+          const { config: clampedConfig, clamped } = clampConfigThoughtLevel(mapped)
+          if (clamped) {
+            try {
+              const effortRes = await this.call(() =>
+                this.connection.agent.request(methods.agent.session.setConfigOption, {
+                  sessionId,
+                  configId: clamped.id,
+                  type: 'id' as const,
+                  value: clamped.value,
+                }),
+              )
+              mapped = clampConfigThoughtLevel(this.mapConfig(effortRes.configOptions)).config
+            } catch {
+              mapped = clampedConfig
+            }
           }
         }
+        const prevCached = this.agyConfigs.get(sessionId) ?? []
+        const baseCached = isAgyModelSwitch
+          ? prevCached.filter((option) => option.category !== 'thought_level')
+          : prevCached
+        const merged = mergePreservedConfig(baseCached, mapped)
+        this.agyConfigs.set(sessionId, merged)
+        const modelOption = agyModelOptionOf(merged)
+        if (modelOption && isValidAgyModelId(modelOption.value)) {
+          this.agyPoisonedSessions.delete(sessionId)
+        }
       }
-      const prevCached = this.agyConfigs.get(sessionId) ?? []
-      const baseCached = isAgyModelSwitch
-        ? prevCached.filter((option) => option.category !== 'thought_level')
-        : prevCached
-      const merged = mergePreservedConfig(baseCached, mapped)
-      this.agyConfigs.set(sessionId, merged)
-      const modelOption = agyModelOptionOf(merged)
-      if (modelOption && isValidAgyModelId(modelOption.value)) {
-        this.agyPoisonedSessions.delete(sessionId)
-      }
+      const fullAccessFallback =
+        typeof value === 'string' && isFullAccessMode(value, this.hooks.agentId)
+          ? 'enable'
+          : isModeSwitch
+            ? 'disable'
+            : 'preserve'
+      this.syncFullAccessState(sessionId, mapped, fullAccessFallback)
+      return mapped
     }
-    const fullAccessFallback =
-      typeof value === 'string' && isFullAccessMode(value, this.hooks.agentId)
-        ? 'enable'
-        : isModeSwitch
-          ? 'disable'
-          : 'preserve'
-    this.syncFullAccessState(sessionId, mapped, fullAccessFallback)
-    return mapped
+    return this.droid ? this.droidConfig.serializeConfig(sessionId, run) : run()
   }
 
   private syncFullAccessState(

@@ -1,4 +1,8 @@
 import { agent, methods } from '@agentclientprotocol/sdk/unstable'
+import {
+  agent as v2Agent,
+  methods as v2Methods,
+} from '@agentclientprotocol/sdk/experimental/v2/unstable'
 import { writeFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
@@ -11,6 +15,7 @@ import type { ConfigOption } from '@shared/thread'
 import { configLocations } from '../agent-details'
 import type { AgentSessionHooks } from '../agent-manager/deps'
 import {
+  appendDroidFallbackAuthMethods,
   droidAccountForStatus,
   droidConnectionHooks,
   droidPlanFlag,
@@ -32,6 +37,7 @@ import { Slot } from '../agent-manager/slot'
 import { DROID } from '../agents/droid'
 import { setLocale } from '../i18n'
 import { AcpConnection, inProcessTransport } from './connection'
+import { AcpV2Connection } from './v2/connection'
 import {
   buildDroidCustomModelsOptions,
   droidConfigWatchTargets,
@@ -2943,6 +2949,458 @@ describe('syncDroidLocalConfig, plan state transitions, and cache invalidation',
       expect(liveConfig.find((o) => o.category === 'model')?.value).toBe('custom:v1-second')
     } finally {
       await conn.close()
+    }
+  })
+
+  it('recomputes thought_level on hidden no-plan probes, drops empty custom choices, guards observer fallback seq, sanitizes metadata, and serializes ACP v2 Droid config ahead of prompt()', async () => {
+    const root = await makeTempDir()
+    const factoryDir = path.join(root, '.factory')
+    await mkdir(factoryDir, { recursive: true })
+    const settingsFile = path.join(factoryDir, 'settings.json')
+
+    // 1. Must-Fix 2: Hidden no-plan probes replace the discarded official model's `thought_level`
+    //    (omitting it when the replacement custom model does not support reasoning, or recomputing
+    //    for a reasoning-capable custom model) while live `preserveUnmatchedValue` keeps it until RPC.
+    const officialWithEffort: ConfigOption[] = [
+      {
+        id: 'model',
+        name: 'Model',
+        category: 'model',
+        type: 'select',
+        value: 'claude-opus-4-6',
+        choices: [
+          { value: 'claude-opus-4-6', name: 'Claude Opus 4.6' },
+          { value: 'custom:no-effort', name: 'No Effort' },
+          { value: 'custom:with-effort', name: 'With Effort' },
+        ],
+      },
+      {
+        id: 'reasoning_effort',
+        name: 'Reasoning Effort',
+        category: 'thought_level',
+        type: 'select',
+        value: 'max',
+        choices: [
+          { value: 'low', name: 'Low' },
+          { value: 'max', name: 'Max' },
+        ],
+      },
+    ]
+    const noEffortSettings = parseDroidSettingsContent(
+      JSON.stringify({
+        customModels: [
+          {
+            id: 'custom:no-effort',
+            model: 'qwen-plain',
+            provider: 'generic-chat-completion-api',
+            baseUrl: 'https://relay.example.com/v1',
+          },
+        ],
+      }),
+    )
+    const hiddenNoEffort = reconcileDroidNoPlanSessionConfig(officialWithEffort, noEffortSettings, {
+      synthesizeMissing: false,
+    })
+    expect(hiddenNoEffort.config.find((o) => o.category === 'model')?.value).toBe(
+      'custom:no-effort',
+    )
+    expect(hiddenNoEffort.config.some((o) => o.category === 'thought_level')).toBe(false)
+
+    const withEffortSettings = parseDroidSettingsContent(
+      JSON.stringify({
+        customModels: [
+          {
+            id: 'custom:with-effort',
+            model: 'o3-mini',
+            provider: 'openai',
+            reasoningEffort: 'high',
+            supportedReasoningEfforts: ['low', 'high'],
+            baseUrl: 'https://relay.example.com/v1',
+          },
+        ],
+      }),
+    )
+    const hiddenWithEffort = reconcileDroidNoPlanSessionConfig(
+      officialWithEffort,
+      withEffortSettings,
+      { synthesizeMissing: false },
+    )
+    expect(hiddenWithEffort.config.find((o) => o.category === 'model')?.value).toBe(
+      'custom:with-effort',
+    )
+    const recomputedEffort = hiddenWithEffort.config.find((o) => o.category === 'thought_level')
+    expect(recomputedEffort?.value).toBe('high')
+    expect(recomputedEffort?.choices?.map((c) => c.value)).toEqual(['low', 'high'])
+
+    const livePreserved = reconcileDroidNoPlanSessionConfig(officialWithEffort, noEffortSettings, {
+      preserveUnmatchedValue: true,
+      synthesizeMissing: false,
+    })
+    expect(livePreserved.config.find((o) => o.category === 'model')?.value).toBe('claude-opus-4-6')
+    expect(livePreserved.config.find((o) => o.category === 'thought_level')?.value).toBe('max')
+
+    // 2. CodeRabbit 5122506952: `mergeDroidCustomModelsIntoConfig` drops deleted custom choices
+    //    even when `choices` becomes empty instead of returning `[...liveConfig]` untouched.
+    const emptySettings = parseDroidSettingsContent(JSON.stringify({ customModels: [] }))
+    const soleCustomConfig: ConfigOption[] = [
+      {
+        id: 'model',
+        name: 'Model',
+        category: 'model',
+        type: 'select',
+        value: 'custom:only-one',
+        choices: [{ value: 'custom:only-one', name: 'Only One' }],
+      },
+    ]
+    const droppedPreserve = mergeDroidCustomModelsIntoConfig(soleCustomConfig, emptySettings, {
+      preserveUnmatchedValue: true,
+    })
+    expect(droppedPreserve[0]?.choices).toEqual([])
+    expect(droppedPreserve[0]?.value).toBe('custom:only-one')
+    const droppedReset = mergeDroidCustomModelsIntoConfig(soleCustomConfig, emptySettings)
+    expect(droppedReset[0]?.choices).toEqual([])
+    expect(droppedReset[0]?.value).toBe('')
+
+    // 3. CodeRabbit 5122506957: Open no-plan session strips stale custom choices when the last
+    //    custom model is removed from settings.json.
+    await writeFile(
+      settingsFile,
+      JSON.stringify({
+        customModels: [
+          { id: 'custom:temp-only', model: 'temp', baseUrl: 'https://relay.example.com/v1' },
+        ],
+      }),
+      'utf8',
+    )
+    let activeEmptyTestSettings = parseDroidSettingsContent(
+      JSON.stringify({
+        customModels: [
+          { id: 'custom:temp-only', model: 'temp', baseUrl: 'https://relay.example.com/v1' },
+        ],
+      }),
+    )
+    let emptyReconciler: (() => Promise<void>) | null = null
+    let emptySessionCfg: ConfigOption[] = [
+      {
+        id: 'model',
+        name: 'Model',
+        category: 'model',
+        type: 'select',
+        value: 'custom:temp-only',
+        choices: [{ value: 'custom:temp-only', name: 'Temp Only' }],
+      },
+    ]
+    const emptyTarget = {
+      context: () => ({
+        thread: { session: { status: 'idle', config: emptySessionCfg } },
+      }),
+      apply: (out: { patches: Array<{ op: string; changes?: { config?: ConfigOption[] } }> }) => {
+        for (const p of out.patches) {
+          if (p.op === 'session.update' && p.changes?.config) emptySessionCfg = p.changes.config
+        }
+      },
+    }
+    const emptySessionReconciler = new DroidSessionConfig(() => ({
+      home: root,
+      env: { [HOST_HOME_VAR]: root },
+      platform: HOST_PLATFORM,
+      hasDroidPlan: () => false,
+      droidSettings: () => activeEmptyTestSettings,
+      registerDroidReconciler: (fn) => {
+        emptyReconciler = fn
+        return () => {
+          emptyReconciler = null
+        }
+      },
+      log: () => {},
+    }))
+    emptySessionCfg = await emptySessionReconciler.onSessionOpened(
+      's-empty-drop',
+      emptySessionCfg,
+      {},
+      async (_opt, _val, cur) => cur ?? [],
+      () => emptyTarget as never,
+    )
+    activeEmptyTestSettings = emptySettings
+    await emptyReconciler!()
+    expect(emptySessionCfg.find((o) => o.category === 'model')?.choices).toEqual([])
+    expect(emptySessionCfg.find((o) => o.category === 'model')?.value).toBe('custom:temp-only')
+    emptySessionReconciler.clear()
+
+    // 4. Suggestions: explicit-id `displayName` sanitization, sensitive query param scrubbing
+    //    (`auth`, `authorization`, `x-api-key`), `appendDroidFallbackAuthMethods` init guard, and
+    //    `inspectDroidConfig` caching `droid:read-error:` baseline on corrupted settings.json.
+    const dirtyMeta = parseDroidSettingsContent(
+      JSON.stringify({
+        customModels: [
+          {
+            id: 'custom:explicit-clean',
+            model: 'qwen',
+            displayName: 'Dirty\u0007\uD800Label',
+            baseUrl:
+              'https://relay.example.com/v1?auth=secret-auth-111&authorization=Bearer-222&x-api-key=secret-xkey-333&safe=1',
+          },
+        ],
+      }),
+    )
+    expect(dirtyMeta.customModels[0]?.displayName).toBe('Dirty Label')
+    expect(dirtyMeta.customModels[0]?.baseUrl).toBe('https://relay.example.com/v1?safe=1')
+    expect(redactLogText('leaked secret-auth-111 Bearer-222 secret-xkey-333')).toBe(
+      'leaked <redacted> <redacted> <redacted>',
+    )
+
+    const initGuardedSlot = makeSlot(true)
+    initGuardedSlot.init = { authMethods: [], capabilities: {} } as never
+    const methodsWithInit: Array<{ id: string; name: string; type: 'agent'; delegated?: boolean }> =
+      []
+    appendDroidFallbackAuthMethods(initGuardedSlot, methodsWithInit, true)
+    expect(methodsWithInit).toEqual([])
+    initGuardedSlot.init = null
+    appendDroidFallbackAuthMethods(initGuardedSlot, methodsWithInit, true)
+    expect(methodsWithInit.some((m) => m.id === 'device-pairing')).toBe(true)
+
+    // Corrupted settings.json caches `droid:read-error:` baseline in `inspectDroidConfig`.
+    await writeFile(settingsFile, '{corrupted json', 'utf8')
+    const corruptSlot = makeSlot(true)
+    corruptSlot.droidNoPlanConfirmed = true
+    corruptSlot.droidCustomModelsCount = 1
+    corruptSlot.droidConfigFingerprint = 'droid:custom:prev-fp'
+    const corruptSessionHooks: Partial<AgentSessionHooks> = {
+      optionsKnown: () => true,
+      optionsMeta: () => ({
+        observedAt: Date.now(),
+        configFingerprint: corruptSlot.droidConfigFingerprint,
+        program: null,
+        hasModelOption: true,
+        config: soleCustomConfig,
+      }),
+      optionsFingerprintSeen: () => {},
+      liveSessions: () => 0,
+    }
+    const corruptHost: DroidConfigSyncHost = {
+      deps: { platform: HOST_PLATFORM, reportsDir: root },
+      hooks: () => corruptSessionHooks as AgentSessionHooks,
+      openCodeEnv: () => ({ [HOST_HOME_VAR]: root }),
+      openCodeHome: () => root,
+      chosenFolder: () => null,
+      isOfficialDisabled: () => false,
+      stopProcess: async () => {},
+      setAccount: () => {},
+      signedIn: () => {},
+      signedOut: () => {},
+      emit: () => {},
+    }
+    const firstCorruptCheck = await inspectDroidConfig(corruptHost, corruptSlot)
+    expect(firstCorruptCheck.stale).toBe(false)
+    expect(corruptSlot.droidObservedSettingsFp?.startsWith('droid:parse-error:')).toBe(true)
+    const seqAfterFirst = corruptSlot.droidSettingsSeq
+    const secondCorruptCheck = await inspectDroidConfig(corruptHost, corruptSlot)
+    expect(secondCorruptCheck.stale).toBe(false)
+    expect(corruptSlot.droidSettingsSeq).toBe(seqAfterFirst)
+
+    // 5. CodeRabbit 5122506966: Observer fallback read in `recordObservedDroidOptions` discards
+    //    stale settings if a newer `droidSettingsCommittedSeq` commits while the fallback reads.
+    const obsOldJson = JSON.stringify({
+      customModels: [{ id: 'custom:obs-old', model: 'old', baseUrl: 'https://r.example.com/v1' }],
+    })
+    const obsNewJson = JSON.stringify({
+      customModels: [{ id: 'custom:obs-new', model: 'new', baseUrl: 'https://r.example.com/v1' }],
+    })
+    await writeFile(settingsFile, obsOldJson, 'utf8')
+    const obsSlot = makeSlot(true)
+    obsSlot.account = { kind: 'account', label: 'Factory Pro', email: 'pro@example.com' }
+    obsSlot.droidObservedSettingsFp = null
+    let obsEnvCalls = 0
+    const obsHost: DroidConfigSyncHost = {
+      ...corruptHost,
+      openCodeEnv: () => {
+        obsEnvCalls++
+        if (obsEnvCalls === 2) {
+          queueMicrotask(() => {
+            const hooks = droidConnectionHooks(obsHost, obsSlot)
+            const tok = hooks.beginDroidSettingsRead!()
+            hooks.noteDroidSettings!(parseDroidSettingsContent(obsNewJson), 'droid:committed-new', {
+              token: tok,
+            })
+          })
+        }
+        return { [HOST_HOME_VAR]: root }
+      },
+    }
+    await recordObservedDroidOptions(obsHost, obsSlot)
+    expect(obsSlot.droidParsedSettings?.customModels.map((m) => m.id)).toEqual(['custom:obs-new'])
+    expect(obsSlot.droidObservedSettingsFp).toBe('droid:committed-new')
+
+    // 6. CodeRabbit 5122506961: ACP v2 Droid connection serializes background reconciliation AND
+    //    user `setConfigOption` calls through `DroidSessionConfig.serializeConfig` ahead of `prompt()`.
+    const writeV2Cfg = (models: Array<{ id: string; model: string }>) =>
+      writeFile(
+        settingsFile,
+        JSON.stringify({
+          customModels: models.map((m) => ({
+            id: m.id,
+            model: m.model,
+            displayName: m.model,
+            baseUrl: 'https://relay.example.com/v1',
+            provider: 'generic-chat-completion-api',
+          })),
+        }),
+        'utf8',
+      )
+    await writeV2Cfg([{ id: 'custom:v2-first', model: 'v2-first' }])
+
+    const v2WireEvents: string[] = []
+    let gateV2Switch = false
+    let signalV2SwitchStarted!: () => void
+    const v2SwitchStarted = new Promise<void>((resolve) => {
+      signalV2SwitchStarted = resolve
+    })
+    let releaseV2Switch!: () => void
+    const v2SwitchGate = new Promise<void>((resolve) => {
+      releaseV2Switch = resolve
+    })
+    let v2CurrentModel = 'claude-opus-4-6'
+    let v2AvailableModels = ['claude-opus-4-6', 'custom:v2-first']
+
+    const v2ModelOpt = () => ({
+      type: 'select' as const,
+      configId: 'model',
+      name: 'Model',
+      category: 'model' as const,
+      currentValue: v2CurrentModel,
+      options: v2AvailableModels.map((v) => ({ value: v, name: v })),
+    })
+
+    const fakeV2Droid = v2Agent({ name: 'droid' })
+      .onRequest(v2Methods.agent.initialize, () => ({
+        protocolVersion: 2,
+        info: { name: 'droid', version: '1.42.0' },
+        capabilities: { session: {} },
+      }))
+      .onRequest(v2Methods.agent.session.new, () => ({
+        sessionId: 's-v2-queue',
+        configOptions: [v2ModelOpt()],
+      }))
+      .onRequest(v2Methods.agent.session.setConfigOption, async (ctx) => {
+        const val = String((ctx.params as { value?: unknown }).value ?? '')
+        v2WireEvents.push(`setConfig:${val}:start`)
+        if (gateV2Switch && val === 'custom:v2-second') {
+          signalV2SwitchStarted()
+          await v2SwitchGate
+        }
+        v2CurrentModel = val
+        v2WireEvents.push(`setConfig:${val}:end`)
+        return { configOptions: [v2ModelOpt()] }
+      })
+      .onRequest(v2Methods.agent.session.prompt, (ctx) => {
+        v2WireEvents.push('prompt')
+        setTimeout(() => {
+          void (async () => {
+            await ctx.client.notify(v2Methods.client.session.update, {
+              sessionId: 's-v2-queue',
+              update: { sessionUpdate: 'state_update', state: 'running' },
+            })
+            await ctx.client.notify(v2Methods.client.session.update, {
+              sessionId: 's-v2-queue',
+              update: { sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' },
+            })
+          })()
+        }, 0)
+        return { messageId: 'm-1' }
+      })
+
+    let v2Reconciler: (() => Promise<void>) | null = null
+    let v2Settings = parseDroidSettingsContent(
+      JSON.stringify({
+        customModels: [
+          {
+            id: 'custom:v2-first',
+            model: 'v2-first',
+            baseUrl: 'https://relay.example.com/v1',
+          },
+        ],
+      }),
+    )
+
+    const v2Conn = AcpV2Connection.connect(inProcessTransport(fakeV2Droid), {
+      agentId: 'droid',
+      name: 'Factory Droid',
+      home: root,
+      env: { [HOST_HOME_VAR]: root },
+      platform: HOST_PLATFORM,
+      hasDroidPlan: () => false,
+      droidSettings: () => v2Settings,
+      registerDroidReconciler: (fn) => {
+        v2Reconciler = fn
+        return () => {
+          v2Reconciler = null
+        }
+      },
+      traffic: () => {},
+      account: () => {},
+      ignored: () => {},
+      log: () => {},
+    })
+
+    try {
+      await v2Conn.initialize('0.1.0')
+      const opened = await v2Conn.newSession(root, {})
+      expect(opened.config.find((o) => o.category === 'model')?.value).toBe('custom:v2-first')
+
+      let v2LiveConfig = opened.config
+      const v2Target = {
+        context: () => ({
+          thread: { session: { status: 'ready', config: v2LiveConfig } },
+        }),
+        apply: (out: { patches: Array<{ op: string; changes?: { config?: ConfigOption[] } }> }) => {
+          for (const p of out.patches) {
+            if (p.op === 'session.update' && p.changes?.config) v2LiveConfig = p.changes.config
+          }
+        },
+      }
+      v2Conn.register(opened.sessionId, v2Target as never)
+
+      await writeV2Cfg([
+        { id: 'custom:v2-second', model: 'v2-second' },
+        { id: 'custom:v2-user', model: 'v2-user' },
+      ])
+      v2AvailableModels = ['claude-opus-4-6', 'custom:v2-second', 'custom:v2-user']
+      v2Settings = parseDroidSettingsContent(
+        JSON.stringify({
+          customModels: [
+            { id: 'custom:v2-second', model: 'v2-second', baseUrl: 'https://relay.example.com/v1' },
+            { id: 'custom:v2-user', model: 'v2-user', baseUrl: 'https://relay.example.com/v1' },
+          ],
+        }),
+      )
+      gateV2Switch = true
+      const reconcileRun = v2Reconciler!()
+      await v2SwitchStarted
+
+      // User setConfigOption and prompt() arrive while background reconciliation is in flight:
+      // user setConfigOption must serialize AFTER `custom:v2-second`, and prompt() must wait for both.
+      const userSetRun = v2Conn.setConfigOption(opened.sessionId, 'model', 'custom:v2-user')
+      const promptRun = v2Conn.prompt(opened.sessionId, [{ type: 'text', text: 'hello v2' }])
+      await new Promise((resolve) => setTimeout(resolve, 25))
+      expect(v2WireEvents).toEqual([
+        'setConfig:custom:v2-first:start',
+        'setConfig:custom:v2-first:end',
+        'setConfig:custom:v2-second:start',
+      ])
+
+      releaseV2Switch()
+      await Promise.all([reconcileRun, userSetRun, promptRun])
+      expect(v2WireEvents).toEqual([
+        'setConfig:custom:v2-first:start',
+        'setConfig:custom:v2-first:end',
+        'setConfig:custom:v2-second:start',
+        'setConfig:custom:v2-second:end',
+        'setConfig:custom:v2-user:start',
+        'setConfig:custom:v2-user:end',
+        'prompt',
+      ])
+    } finally {
+      v2Conn.close()
     }
   })
 })

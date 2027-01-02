@@ -1651,11 +1651,15 @@ describe('generic options freshness path', () => {
       expect(sameKeySlot.droidConfigFingerprint?.startsWith('droid:custom:')).toBe(true)
       expect(sameKey.models()).toEqual(['custom:free-key-only'])
 
-      // Interactive `authenticate()` STILL clears `droidNoPlanConfirmed` and restores official models.
+      // Interactive `authenticate()` STILL clears `droidNoPlanConfirmed` and restores official models
+      // (stop mocking authoritative empty billing for the old no-plan key so the post-auth billing
+      // refresh does not immediately re-confirm no-plan on that key).
+      emptyFetchSpy.mockImplementation(async () => new Response('unavailable', { status: 503 }))
       await sameKey.agents.authenticate('droid', 'device-pairing', {
         device: false,
         openLink: () => {},
       })
+      await sameKeySlot.limitsRun?.catch(() => {})
       await sameKeySlot.optionsRun?.catch(() => {})
       expect(sameKeySlot.droidNoPlanConfirmed).toBe(false)
       expect(sameKeyInternal.usageLimits.droid.hasPlan(sameKeySlot)).toBe(true)
@@ -1667,6 +1671,214 @@ describe('generic options freshness path', () => {
       await new Promise((resolve) => setTimeout(resolve, 20))
       await sameKeySlot.limitsRun?.catch(() => {})
       emptyFetchSpy.mockRestore()
+    }
+  })
+
+  it('guards cold keyless auth checks against sign-in/opening races and transient failures, enforces billing-confirmed no-plan when account arrives first, and notifies on key-backed custom model removal', async () => {
+    // 1. Must-Fix 1 + CodeRabbit 5122506968 / 5122506972 / 5122506973:
+    //    - transient `readAuthStatus` failure leaves `droidColdAuthChecked === false` with backoff
+    //      so a subsequent check retries and succeeds;
+    //    - active `signInAbort` / `openings` prevents stopping the process after cold auth check;
+    //    - fresh `ensureReady()` that already concluded `not_required` skips redundant forced read;
+    //    - stopping Droid clears `slot.droidRuntimeKeyToken` in `clearReleasedRuntime`.
+    let authStatusCalls = 0
+    let failAuthOnce = true
+    const cold = await setupHarness({
+      def: DROID,
+      enableAuthStatus: true,
+      beforeDetect: async (dir) => {
+        await mkdir(path.join(dir, '.factory'), { recursive: true })
+        await writeFile(
+          path.join(dir, '.factory', 'settings.json'),
+          JSON.stringify({
+            customModels: [
+              {
+                id: 'custom:cold-check',
+                model: 'deepseek-v3',
+                displayName: 'Cold Check',
+                baseUrl: 'https://relay.example.com/v1',
+                provider: 'generic-chat-completion-api',
+              },
+            ],
+          }),
+          'utf8',
+        )
+      },
+    })
+    cold.vendor.models = ['claude-opus-4-6']
+    cold.vendor.authStatus = () => {
+      authStatusCalls++
+      if (failAuthOnce) throw new Error('transient auth/status outage')
+      return { state: 'not_required' }
+    }
+
+    const coldInternal = cold.agents as unknown as {
+      slots: Map<
+        string,
+        {
+          state: string
+          runtime: unknown | null
+          signInAbort: AbortController | null
+          openings: Set<Promise<unknown>>
+          droidColdAuthChecked: boolean
+          droidColdAuthFailures: number
+          droidColdAuthNextAt: number
+          droidColdAuthRun: Promise<void> | null
+          droidRuntimeKeyToken: string | null
+          droidReconcilers: Set<() => Promise<void>>
+        }
+      >
+      usageLimits: {
+        droid: { planFlag: (s: unknown) => boolean | null; hasPlan: (s: unknown) => boolean }
+      }
+    }
+    const coldSlot = coldInternal.slots.get('droid')!
+    try {
+      // First cold check: initial `auth/status` fails transiently, so `droidColdAuthChecked` stays
+      // false and failure counter increments with backoff.
+      await cold.agents.readFirstOptions('droid')
+      await coldSlot.droidColdAuthRun?.catch(() => {})
+      expect(coldSlot.droidColdAuthChecked).toBe(false)
+      expect(coldSlot.droidColdAuthFailures).toBe(1)
+      expect(coldSlot.droidColdAuthNextAt).toBeGreaterThan(Date.now() - 1_000)
+      expect(coldSlot.state).not.toBe('failed')
+      expect(coldSlot.runtime).toBeNull()
+      expect(coldSlot.droidRuntimeKeyToken).toBeNull()
+
+      // Clear backoff, simulate an active sign-in (`signInAbort`) during the retry, and let
+      // `auth/status` succeed with `not_required`: process must NOT be stopped while signing in,
+      // and fresh `ensureReady()` must only call `auth/status` ONCE (no redundant forced read)!
+      failAuthOnce = false
+      authStatusCalls = 0
+      coldSlot.droidColdAuthNextAt = 0
+      coldSlot.signInAbort = new AbortController()
+      await cold.agents.readFirstOptions('droid')
+      await coldSlot.droidColdAuthRun?.catch(() => {})
+      expect(coldSlot.droidColdAuthChecked).toBe(true)
+      expect(coldSlot.droidColdAuthFailures).toBe(0)
+      expect(coldSlot.runtime).not.toBeNull()
+      expect(authStatusCalls).toBe(1)
+      coldSlot.signInAbort = null
+
+      // Stopping Droid clears `droidRuntimeKeyToken` to `null` via `clearReleasedRuntime`.
+      await cold.agents.stopAll()
+      expect(coldSlot.runtime).toBeNull()
+      expect(coldSlot.droidRuntimeKeyToken).toBeNull()
+    } finally {
+      coldSlot.signInAbort = null
+      await cold.agents.stopAll()
+    }
+
+    // 2. CodeRabbit 5122506964 (Major) & 5122506957:
+    //    Account-before-billing order (runtime reports `authenticated` + `account.kind === 'account'`
+    //    FIRST, THEN billing returns authoritative empty for that same `FACTORY_API_KEY`) must match
+    //    billing-before-account order; and removing the last custom model while keyed must notify
+    //    open-session reconcilers and `accountChanged`.
+    let settingsPath = ''
+    const order = await setupHarness({
+      def: DROID,
+      enableAuthStatus: true,
+      beforeDetect: async (dir) => {
+        await mkdir(path.join(dir, '.factory'), { recursive: true })
+        settingsPath = path.join(dir, '.factory', 'settings.json')
+        await writeFile(
+          settingsPath,
+          JSON.stringify({
+            customModels: [
+              {
+                id: 'custom:order-parity',
+                model: 'deepseek-r1',
+                displayName: 'Order Parity',
+                baseUrl: 'https://relay.example.com/v1',
+                provider: 'generic-chat-completion-api',
+              },
+            ],
+          }),
+          'utf8',
+        )
+      },
+    })
+    order.vendor.models = ['claude-opus-4-6', 'gpt-5.4']
+    order.vendor.authStatus = () => ({
+      state: 'authenticated',
+      accounts: [{ active: true, label: 'Free Tier', email: 'free@example.com' }],
+    })
+    let allowBilling = false
+    const billingFetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      if (!allowBilling) {
+        return new Response('temporary error', { status: 503 })
+      }
+      return new Response(JSON.stringify({ limits: { standard: {} } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    })
+    const orderInternal = order.agents as unknown as {
+      slots: Map<
+        string,
+        {
+          account: { kind: string; localConfig?: boolean; label?: string } | null
+          droidNoPlanConfirmed: boolean
+          droidReconcilers: Set<() => Promise<void>>
+          limitsRun: Promise<unknown> | null
+        }
+      >
+      usageLimits: {
+        droid: {
+          planFlag: (s: unknown) => boolean | null
+          hasPlan: (s: unknown) => boolean
+          syncLocalConfig: (s: unknown) => Promise<{ hasCustomModels: boolean; changed: boolean }>
+        }
+        refreshLimits: (id: string, opts?: { skipCooldown?: boolean }) => Promise<unknown>
+      }
+    }
+    const orderSlot = orderInternal.slots.get('droid')!
+    try {
+      // Step A: Launch with key BEFORE billing succeeds -> `auth/status` sets `kind: 'account'`.
+      order.extraEnv.FACTORY_API_KEY = 'fk-account-first-key'
+      await order.agents.agentEnvChanged('droid')
+      await orderSlot.limitsRun?.catch(() => {})
+      const rt = await order.agents.ensureReady('droid')
+      await rt.connection.readAuthStatus?.({ force: true })
+      expect(orderSlot.account?.kind).toBe('account')
+      expect(orderInternal.usageLimits.droid.hasPlan(orderSlot)).toBe(true)
+
+      // Step B: Billing now returns authoritative empty for the same key -> must clear pre-billing
+      // `kind: 'account'`, confirm no-plan, set `localConfig: true`, and show ONLY custom models!
+      allowBilling = true
+      await orderInternal.usageLimits.refreshLimits('droid', { skipCooldown: true })
+      await orderSlot.limitsRun?.catch(() => {})
+      await vi.waitFor(() => {
+        expect(orderSlot.droidNoPlanConfirmed).toBe(true)
+        expect(orderSlot.account?.localConfig).toBe(true)
+      })
+      expect(orderInternal.usageLimits.droid.hasPlan(orderSlot)).toBe(false)
+      expect(orderInternal.usageLimits.droid.planFlag(orderSlot)).toBe(false)
+      expect(order.models()).toEqual(['custom:order-parity'])
+
+      // Step C: Remove last custom model while `FACTORY_API_KEY` is still set -> must notify
+      // registered open-session reconcilers while `planFlag === false` AND reset account!
+      let reconciledPlanFlag: boolean | null | undefined
+      let reconcileCalls = 0
+      const rec = async () => {
+        reconcileCalls++
+        reconciledPlanFlag = orderInternal.usageLimits.droid.planFlag(orderSlot)
+      }
+      orderSlot.droidReconcilers.add(rec)
+      await writeFile(settingsPath, JSON.stringify({ customModels: [] }), 'utf8')
+      await orderInternal.usageLimits.droid.syncLocalConfig(orderSlot)
+      orderSlot.droidReconcilers.delete(rec)
+      expect(reconcileCalls).toBeGreaterThanOrEqual(1)
+      expect(reconciledPlanFlag).toBe(false)
+      expect(orderSlot.account).toBeNull()
+      expect(orderSlot.droidNoPlanConfirmed).toBe(false)
+    } finally {
+      delete order.extraEnv.FACTORY_API_KEY
+      await order.agents.stopAll()
+      await orderSlot.limitsRun?.catch(() => {})
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      await orderSlot.limitsRun?.catch(() => {})
+      billingFetchSpy.mockRestore()
     }
   })
 })

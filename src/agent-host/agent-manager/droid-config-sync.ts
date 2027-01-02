@@ -28,6 +28,7 @@ import type { Slot } from './slot'
 const CUSTOM_FP_PREFIX = 'droid:custom:'
 const LIVE_FP_PREFIX = 'droid:live:'
 const READ_ERROR_FP_PREFIX = 'droid:read-error:'
+const PARSE_ERROR_FP_PREFIX = 'droid:parse-error:'
 
 export function customModelsAccountLabel(): string {
   return t('droid.account.customModels')
@@ -55,11 +56,18 @@ export function appendDroidFallbackAuthMethods(
   authMethods: AgentAuthMethod[],
   runnable: boolean,
 ): void {
-  if (slot.def.id !== 'droid' || authMethods.length > 0 || !runnable) return
+  if (slot.def.id !== 'droid' || slot.init !== null || authMethods.length > 0 || !runnable) return
   authMethods.push(...droidFallbackAuthMethods())
 }
 
-function formatObservedSettingsFp(fingerprint: string, error?: boolean): string {
+function formatObservedSettingsFp(
+  fingerprint: string,
+  error?: boolean,
+  parseError?: boolean,
+): string {
+  if (parseError && !fingerprint.startsWith('droid:error:')) {
+    return `${PARSE_ERROR_FP_PREFIX}${fingerprint}`
+  }
   return error && !fingerprint.startsWith('droid:error:')
     ? `${READ_ERROR_FP_PREFIX}${fingerprint}`
     : fingerprint
@@ -273,6 +281,8 @@ export function resetDroidCredentials(
   if (options?.logout) {
     slot.droidAuthenticatedKeyToken = null
     slot.droidColdAuthChecked = true
+    slot.droidColdAuthFailures = 0
+    slot.droidColdAuthNextAt = 0
     if (!hasFactoryKey) {
       slot.droidNoPlanConfirmed = true
       slot.droidConfirmedNoPlanKey = ''
@@ -287,6 +297,8 @@ export function resetDroidCredentials(
   slot.droidNoPlanConfirmed = false
   slot.droidConfirmedNoPlanKey = null
   slot.droidColdAuthChecked = false
+  slot.droidColdAuthFailures = 0
+  slot.droidColdAuthNextAt = 0
   if (hadFactoryKey && !hasFactoryKey && !hasDroidPlan(slot)) {
     if (!isCustomOnlyFingerprint(prevFp)) clearCustomOnlyCatalog(host, slot)
     notifyDroidReconcilers(slot)
@@ -334,12 +346,12 @@ export function hasDroidFactoryEnvKey(
 /** True when `slot` has an active Factory subscription plan, balance, or authenticated account. */
 export function hasDroidPlan(slot: Slot): boolean {
   if (slot.limits.size > 0 || slot.balances.length > 0) return true
+  if (slot.droidNoPlanConfirmed) return false
   if (slot.account?.kind === 'account') return true
   if (
     slot.authenticatedRun !== null &&
     (!slot.launched || slot.authenticatedRun === slot.launched) &&
-    !isCustomModelsAccount(slot.account) &&
-    !slot.droidNoPlanConfirmed
+    !isCustomModelsAccount(slot.account)
   ) {
     return true
   }
@@ -478,6 +490,10 @@ export function noteDroidUsageApplied(
     } else if (usage.authoritativeEmpty === true && usage.billingQueried === true) {
       slot.droidNoPlanConfirmed = true
       slot.droidConfirmedNoPlanKey = activeToken
+      // Billing confirmation for a keyed runtime takes precedence over pre-billing account labels.
+      if (activeToken !== '' && slot.account?.kind === 'account') {
+        slot.account = null
+      }
     }
     await runSyncDroidLocalConfigSerial(host, slot).catch(() => {})
     if (droidPlanFlag(host, slot) !== prevFlag) notifyDroidReconcilers(slot)
@@ -608,13 +624,19 @@ export async function inspectDroidConfig(
   const state = await droidSettingsState(locate)
   let parsedSettings: ParsedDroidSettings | null = null
   let readError = false
+  let parseError = false
   if (available && state.exists) {
+    const parseErrorBaselineFp = formatObservedSettingsFp(state.fingerprint, true, true)
     if (slot.droidParsedSettings !== null && slot.droidObservedSettingsFp === state.fingerprint) {
       parsedSettings = slot.droidParsedSettings
+    } else if (slot.droidObservedSettingsFp === parseErrorBaselineFp) {
+      readError = true
+      parseError = true
     } else {
       const readToken = ++slot.droidSettingsSeq
       const read = await readDroidSettings(locate)
       readError = Boolean(read.error)
+      parseError = Boolean(read.parseError)
       if (!read.error) {
         parsedSettings = read.settings
         if (readToken >= slot.droidSettingsCommittedSeq) {
@@ -623,6 +645,13 @@ export async function inspectDroidConfig(
           slot.droidObservedSettingsFp = read.fingerprint
           slot.droidCustomModelsCount = read.settings.customModels.length
         }
+      } else if (readToken >= slot.droidSettingsCommittedSeq) {
+        slot.droidSettingsCommittedSeq = readToken
+        slot.droidObservedSettingsFp = formatObservedSettingsFp(
+          read.fingerprint,
+          true,
+          read.parseError,
+        )
       }
     }
   } else if (!available || !state.exists) {
@@ -669,9 +698,11 @@ export async function inspectDroidConfig(
   }
 
   if (planState === 'no-plan' && hasCustomModels) {
-    const expectedCustomFp = formatDroidCustomFingerprint(state.fingerprint)
-    const stale = !known || meta?.hasModelOption === false || last !== expectedCustomFp
-    if (!stale && slot.droidConfigFingerprint === null) {
+    const effectiveNoPlanFp = formatObservedSettingsFp(state.fingerprint, readError, parseError)
+    const expectedCustomFp = formatDroidCustomFingerprint(effectiveNoPlanFp)
+    const stale =
+      !readError && (!known || meta?.hasModelOption === false || last !== expectedCustomFp)
+    if (!stale && !readError && slot.droidConfigFingerprint === null) {
       slot.droidConfigFingerprint = expectedCustomFp
     }
     return {
@@ -1143,15 +1174,19 @@ async function runSyncDroidLocalConfigSerial(
   if (wasCustomAccount || hadCustomCatalog) {
     clearCustomOnlyCatalog(host, slot)
     await stopIdleDroidIfChanged(host, slot, true)
+    notifyDroidReconcilers(slot)
     const hasFactoryKey = hasDroidFactoryEnvKey(host, slot)
     if (!hasFactoryKey && slot.authenticatedRun === null) {
       host.signedOut(slot, { localOnly: true })
-    } else if (wasCustomAccount) {
+    } else if (wasCustomAccount || hadCustomCatalog) {
       slot.account = null
       slot.droidNoPlanConfirmed = false
       slot.droidConfirmedNoPlanKey = null
       host.emit(slot)
+      void host.hooks().accountChanged(slot.id)
     }
+  } else if (prevCount > 0) {
+    notifyDroidReconcilers(slot)
   }
   return { hasCustomModels: false, changed: prevCount > 0 || hadCustomCatalog }
 }
@@ -1170,6 +1205,8 @@ export function noteDroidAuthenticated(host: DroidConfigSyncHost, slot: Slot): v
   slot.droidNoPlanConfirmed = false
   slot.droidConfirmedNoPlanKey = null
   slot.droidColdAuthChecked = true
+  slot.droidColdAuthFailures = 0
+  slot.droidColdAuthNextAt = 0
   if (isCustomModelsAccount(slot.account)) {
     slot.account = null
   }
@@ -1209,6 +1246,8 @@ export function noteDroidRuntimeAuthState(
       return 'stale'
     }
     slot.droidColdAuthChecked = true
+    slot.droidColdAuthFailures = 0
+    slot.droidColdAuthNextAt = 0
     // A valid FACTORY_API_KEY can authenticate even when billing confirmed no plan for that key.
     // Keep the billing-confirmed no-plan state and custom-only catalog until billing reports usage,
     // the key changes, or interactive authenticate() runs.
@@ -1255,6 +1294,8 @@ export function noteDroidRuntimeAuthState(
       return 'stale'
     }
     slot.droidColdAuthChecked = true
+    slot.droidColdAuthFailures = 0
+    slot.droidColdAuthNextAt = 0
     slot.droidAuthEpoch++
     slot.authenticatedRun = null
     slot.droidAuthenticatedKeyToken = null
@@ -1276,6 +1317,16 @@ export function noteDroidRuntimeAuthState(
         return true
       }
     }
+  }
+  if (state === 'not_required') {
+    const currentToken = currentDroidFactoryKeyToken(host, slot)
+    if (runtimeToken !== null && runtimeToken !== currentToken) {
+      return 'stale'
+    }
+    slot.droidColdAuthChecked = true
+    slot.droidColdAuthFailures = 0
+    slot.droidColdAuthNextAt = 0
+    return false
   }
   return false
 }
@@ -1379,17 +1430,28 @@ async function applyObservedDroidOptionsSerial(
       host.emit(slot)
     }
     let appliedSettings = observedSettings
+    const fallbackReadToken = observedFp === null ? ++slot.droidSettingsSeq : 0
     const [settingsFp, runtimeInfo] = await Promise.all([
       observedFp !== null
         ? Promise.resolve(observedFp)
         : readDroidSettings(droidConfigOptions(host, slot)).then((r) => {
+            if (fallbackReadToken < slot.droidSettingsCommittedSeq) {
+              appliedSettings = slot.droidParsedSettings ?? appliedSettings
+              return (
+                slot.droidObservedSettingsFp ?? formatObservedSettingsFp(r.fingerprint, r.error)
+              )
+            }
+            slot.droidSettingsCommittedSeq = fallbackReadToken
             if (!r.error) {
               appliedSettings = r.settings
               slot.droidParsedSettings = r.settings
+              slot.droidObservedSettingsFp = r.fingerprint
               slot.droidCustomModelsCount = r.settings.customModels.length
               return r.fingerprint
             }
-            return formatObservedSettingsFp(r.fingerprint, true)
+            const errFp = formatObservedSettingsFp(r.fingerprint, true)
+            slot.droidObservedSettingsFp = errFp
+            return errFp
           }),
       host.computeRuntimeFingerprint
         ? host.computeRuntimeFingerprint(slot)

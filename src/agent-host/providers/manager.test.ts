@@ -2694,6 +2694,132 @@ describe('AgentProviderManager 纯静态直连与 OpenCode 进程注入', () => 
       ]),
     ).rejects.toThrow(/plugin provider/i)
 
+    // 5. CodeRabbit 5122506978: Overlapping model IDs with incompatible protocol routes are treated
+    //    as provider-match conflicts rather than silently suppressed or merged, while compatible
+    //    overlapping models keep their existing metadata intact.
+    const routeProvider = await library.create({
+      name: 'Dual Endpoint Relay',
+      endpoints: {
+        chat: 'https://route-conflict.example.com/v1',
+        responses: 'https://route-conflict.example.com/v1',
+      },
+      authKind: 'bearer',
+      apiKey: 'sk-route-conflict-1234',
+      models: [
+        {
+          id: 'shared-model',
+          name: 'Existing Responses Model',
+          protocols: ['responses'],
+          source: 'custom',
+          enabled: true,
+          contextWindow: 128_000,
+          price: null,
+        },
+        {
+          id: 'compatible-model',
+          name: 'Existing Dual Model',
+          protocols: ['responses', 'chat'],
+          source: 'custom',
+          enabled: true,
+          contextWindow: 64_000,
+          price: null,
+        },
+      ],
+    })
+    droidCfg = {
+      ...droidCfg,
+      bindings: [...droidCfg.bindings, { providerId: routeProvider.id, mainModel: 'shared-model' }],
+    }
+    const routeView = library.get(routeProvider.id)!
+    expect(
+      canReuseProviderForMerge(routeView, {
+        protocol: 'chat',
+        baseUrl: 'https://route-conflict.example.com/v1',
+        authKind: 'bearer',
+        modelIds: ['shared-model'],
+      }),
+    ).toBe(false)
+    expect(
+      canReuseProviderForMerge(routeView, {
+        protocol: 'chat',
+        baseUrl: 'https://route-conflict.example.com/v1',
+        authKind: 'bearer',
+        modelIds: ['compatible-model'],
+      }),
+    ).toBe(true)
+
+    await writeFile(
+      settingsPath,
+      JSON.stringify({
+        customModels: [
+          {
+            id: 'custom:route-conflict-chat',
+            model: 'shared-model',
+            displayName: 'Droid Chat Shared',
+            baseUrl: 'https://route-conflict.example.com/v1',
+            apiKey: 'sk-route-conflict-1234',
+            provider: 'generic-chat-completion-api',
+          },
+        ],
+      }),
+      'utf8',
+    )
+    const conflictDisc = (await manager.discoverForAgent('droid')).find(
+      (d) => d.id === 'droid:custom:route-conflict-chat',
+    )
+    expect(conflictDisc).toBeDefined()
+    expect(conflictDisc!.matchedProviderId).toBeUndefined()
+
+    const importedConflict = await manager.importDiscoveredProvider({
+      agentId: 'droid',
+      discoveredId: conflictDisc!.id,
+      name: 'Chat Conflict Separate',
+    })
+    expect(importedConflict.provider.id).not.toBe(routeProvider.id)
+    expect(importedConflict.provider.endpoints).toEqual({
+      chat: 'https://route-conflict.example.com/v1',
+    })
+    expect(
+      library.get(routeProvider.id)?.models.find((m) => m.id === 'shared-model'),
+    ).toMatchObject({
+      name: 'Existing Responses Model',
+      protocols: ['responses'],
+      contextWindow: 128_000,
+    })
+
+    // Direct `library.mergeModels` also rejects incompatible overlapping routes and preserves
+    // existing metadata on compatible overlapping models.
+    await expect(
+      library.mergeModels(routeProvider.id, [
+        {
+          id: 'shared-model',
+          name: 'Conflicting Chat Model',
+          protocols: ['chat'],
+          source: 'custom',
+          enabled: true,
+          contextWindow: null,
+          price: null,
+        },
+      ]),
+    ).rejects.toThrow(/protocol/i)
+
+    const compatMerge = await library.mergeModels(routeProvider.id, [
+      {
+        id: 'compatible-model',
+        name: 'Overwritten Name Should Not Apply',
+        protocols: ['chat'],
+        source: 'custom',
+        enabled: true,
+        contextWindow: 16_000,
+        price: null,
+      },
+    ])
+    expect(compatMerge.models.find((m) => m.id === 'compatible-model')).toMatchObject({
+      name: 'Existing Dual Model',
+      protocols: ['responses', 'chat'],
+      contextWindow: 64_000,
+    })
+
     manager.dispose()
     library.stop()
     await library.flush()
