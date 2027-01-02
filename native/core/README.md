@@ -111,6 +111,7 @@ Add a test for what the terminals do to `src/terminal-host`, and one for the way
 | `devices`  | The paired devices, and when they were connected                              |
 | `outbox`   | What waits for a device: its order, its pace, and what it gets again          |
 | `uploads`  | What a device sends ahead of the request that names it                        |
+| `transfer` | This computer's files for a device, archives of them, and what it sends       |
 | `push`     | What a push says and how it is sealed, for Apple's service and for browsers   |
 | `notify`   | Who is told of what while they are away, and the cards on lock screens        |
 | `port`     | The way to the other hosts of this computer, over local sockets               |
@@ -127,8 +128,10 @@ Phones and browsers of every version connect to one host, so what goes over the 
 
 `notifications.ts`, `notifier.ts` and the senders beside them are `internal/remote/push` and `internal/remote/notify` here. They decide what leaves this computer, so a change of who hears what goes into both, with a test in both.
 
+`inbox.ts` and `file-transfer.ts` are `internal/remote/transfer` here, as far as they serve a device; what asks another computer for files stays in TypeScript. They decide which files a device reads and where it writes, so a change of that goes into both as well. Their tests run against both with `pnpm test:core`.
+
 - A package that tells its owner of something does so without a lock of its own (`later`), so that the owner may ask it anything at once.
 - What depends on time or on the network is tested in a `synctest` bubble, with `reach/reachtest` as the network.
 - A session is used by the goroutine that reads its connection, in its `turn`, and by those that read a port. Lock a side port before its session, and the session before the server.
 - What the agent host and the app write is passed on as it is. Only its type, its id and the fields named in the code are looked at, by JavaScript's rules: the last of two fields of one name counts.
-- The streams of data lanes, files, previews and remote desktop are not here yet, and the tests of those leave this server out.
+- Previews, forwarded ports, synced settings and remote desktop are not here yet, and the tests of those leave this server out.

@@ -25,6 +25,7 @@ import (
 	"github.com/kettuai/kettu/native/core/internal/remote/rpc"
 	"github.com/kettuai/kettu/native/core/internal/remote/server"
 	"github.com/kettuai/kettu/native/core/internal/remote/texts"
+	"github.com/kettuai/kettu/native/core/internal/remote/transfer"
 	"github.com/kettuai/kettu/native/core/internal/remote/uploads"
 )
 
@@ -58,6 +59,7 @@ type host struct {
 	log     *devices.Activity
 	codes   *pairing.Codes
 	asks    *pairing.Requests
+	inbox   *transfer.Service
 
 	mu    sync.Mutex
 	last  int64
@@ -75,6 +77,8 @@ type opening struct {
 	Times   map[string]int64  `json:"times"`
 	Has     map[string]bool   `json:"has"`
 	Asks    bool              `json:"asks"`
+	// Services are those a data lane has streams for.
+	Services map[string]service `json:"services"`
 	facts
 }
 
@@ -158,6 +162,15 @@ func open(out *pipe.Writer, request *pipe.Request) *host {
 	if o.Has["regions"] {
 		options.Regions = regions{h}
 	}
+	options.Services = map[string]func(*server.LaneRequest){}
+	for name, has := range o.Services {
+		files := h.files(name, has, words)
+		answer := files.Files
+		if name == "inbox" {
+			h.inbox, answer = files, files.Drop
+		}
+		options.Services["core:"+name] = func(asked *server.LaneRequest) { answer(asked.Incoming, asked.Device) }
+	}
 	h.server = server.New(options, server.Facts(o.facts))
 	return h
 }
@@ -175,12 +188,19 @@ func (h *host) send(kind string, fields ...any) {
 
 func (h *host) reply(id int64, value any) { h.send("reply", "id", id, "value", value) }
 
+// next is a number that nothing else has.
+func (h *host) next() int64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.last++
+	return h.last
+}
+
 // ask asks the test something and waits for what it says.
 func (h *host) ask(what string, fields ...any) js.Value {
 	answer := make(chan js.Value, 1)
+	id := h.next()
 	h.mu.Lock()
-	h.last++
-	id := h.last
 	h.asked[id] = answer
 	h.mu.Unlock()
 	h.send("ask", append(fields, "ask", id, "what", what)...)
@@ -211,12 +231,11 @@ type queue struct {
 func (h *host) end(id int64) (int64, *queue) {
 	q := &queue{taken: make(chan struct{}, 1), done: make(chan struct{})}
 	q.ready.L = &q.mu
+	if id == 0 {
+		id = h.next()
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if id == 0 {
-		h.last++
-		id = h.last
-	}
 	h.ends[id] = q
 	return id, q
 }

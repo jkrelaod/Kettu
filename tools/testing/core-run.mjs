@@ -35,6 +35,8 @@ const result = spawnSync(
     'src/remote-host/connection-relay-p0.test.ts',
     'src/remote-host/daemon-account-attach.test.ts',
     'src/remote-host/data-lane.test.ts',
+    'src/remote-host/file-transfer.test.ts',
+    'src/remote-host/inbox.test.ts',
     'src/remote-host/own-relay.test.ts',
     'src/remote-host/path-moves.test.ts',
     'src/remote-host/relay-recovery.test.ts',

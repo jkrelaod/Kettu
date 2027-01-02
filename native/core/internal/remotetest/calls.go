@@ -12,6 +12,7 @@ import (
 	"github.com/kettuai/kettu/native/core/internal/remote/protocol"
 	"github.com/kettuai/kettu/native/core/internal/remote/relay"
 	"github.com/kettuai/kettu/native/core/internal/remote/server"
+	"github.com/kettuai/kettu/native/core/internal/remote/transfer"
 )
 
 type call struct {
@@ -163,6 +164,11 @@ func (h *host) call(request *pipe.Request) any {
 		return h.asks.Answer(c.Number, c.On, name, c.Approver)
 	case "asks.stop":
 		h.asks.Stop()
+
+	case "inbox.active":
+		return h.inbox.Active()
+	case "inbox.recent":
+		return append([]transfer.Received{}, h.inbox.Recent()...)
 	default:
 		panic("no such call: " + request.Op)
 	}

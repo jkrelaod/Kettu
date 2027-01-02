@@ -142,6 +142,12 @@ func (s *session) request(m message) {
 		s.desktop.ask(m)
 	case m.method == "notifications.get" || m.method == "notifications.set":
 		s.askNotifications(m)
+	case m.method == "file.read":
+		go s.readFile(m.kept())
+	case m.method == "file.archive":
+		go s.archiveFiles(m.kept())
+	case m.method == "media.read":
+		go s.readMedia(m.kept())
 	case m.method == "artifacts.openFrame":
 		s.openFrame(m)
 	case m.method == "artifacts.closeFrame":

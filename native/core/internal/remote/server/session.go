@@ -48,10 +48,12 @@ type session struct {
 	outbox    *outbox.Outbox
 	uploads   *uploads.Uploads
 	downloads downloads
-	agent     *port.Port
-	terminals *terminals
-	phones    *phones
-	desktop   desktop
+	// files and media are the places for what is read of this computer's files.
+	files, media slots
+	agent        *port.Port
+	terminals    *terminals
+	phones       *phones
+	desktop      desktop
 
 	// turn is held while a message of the device is handled, and while the session gets or loses a
 	// connection, so that these come one after the other.
@@ -95,7 +97,7 @@ func newSession(c *connection, device devices.Device, version int, agent *port.P
 	s := c.server
 	session := &session{server: s, device: device.ID, name: device.Name, version: version, since: time.Now(),
 		agent: agent, pending: map[int64]outbox.Trace{}, noted: map[int64]note{},
-		asked: map[int64]chan message{}}
+		asked: map[int64]chan message{}, files: make(slots, mostStreams), media: make(slots, mostStreams)}
 	session.ctx, session.cancel = context.WithCancel(context.Background())
 	session.outbox = outbox.New(outbox.Options{
 		Acks: version >= protocol.Resume,

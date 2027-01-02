@@ -2780,7 +2780,7 @@ describe('a device of another account', () => {
   })
 })
 
-describe.skipIf(CORE)('control lane file.read and file.archive', () => {
+describe('control lane file.read and file.archive', () => {
   it('streams arbitrary files with byte ranges and directories as live ZIP archives', async () => {
     const t = await setup()
     const device = await t.connect()

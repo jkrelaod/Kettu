@@ -31,6 +31,7 @@ import {
   type AcceptVia,
   type RemoteServerOptions,
 } from '../server'
+import { servicesOf, type ServiceInCore } from './transfer-core'
 
 export * from '../server'
 
@@ -149,12 +150,15 @@ interface End {
 export class RemoteServer extends OwnRemoteServer {
   private readonly name = `server:${++named}`
   private readonly ends = new Map<number, End>()
+  private readonly services: Map<string, ServiceInCore>
   private known: [account: string, relay: string]
 
   constructor(options: RemoteServerOptions) {
     super(options)
     if (input === 0) connect()
     servers.set(this.name, this)
+    this.services = servicesOf(options.dataLaneRouter)
+    for (const service of this.services.values()) service.ask = (op) => this.ask(op)
     const stored = options.devices as unknown as { removedByKey: Map<string, object> }
     const texts = (locale: 'en'): Record<string, string> =>
       Object.fromEntries(
@@ -196,6 +200,9 @@ export class RemoteServer extends OwnRemoteServer {
         notifications: Boolean(options.notifications?.()),
         regions: Boolean(options.regions),
       },
+      services: Object.fromEntries(
+        [...this.services].map(([name, service]) => [name, service.facts]),
+      ),
       asks: options.discovery?.on ?? false,
       host: options.host,
       addresses: [],
@@ -263,6 +270,8 @@ export class RemoteServer extends OwnRemoteServer {
         ).options.send(message.event)
       case 'notifications.changed':
         return options.notifications?.()?.deviceChanged()
+      case 'service':
+        return this.services.get(message.of as string)!.heard(message.what as string, message)
       case 'data':
         return this.ends.get(message.end as number)?.data(bytes(message.data))
       case 'closed':
@@ -283,6 +292,9 @@ export class RemoteServer extends OwnRemoteServer {
     const { options } = this
     const { regions } = options
     const device = message.device as string
+    if (typeof message.of === 'string') {
+      return this.services.get(message.of)!.answer(message.what as string, message)
+    }
     switch (message.what) {
       case 'payload': {
         const pairing = options.pairing as unknown as {

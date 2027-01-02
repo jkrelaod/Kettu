@@ -52,9 +52,12 @@ func (c *connection) serveLane(device devices.Device, version int, facts Facts) 
 	l.mux = lane.New(lane.Options{
 		Channel: c.channel,
 		Incoming: func(asked *lane.Incoming) {
-			if s.Lane != nil {
-				s.Lane(&LaneRequest{asked, device, c.origin.Path})
+			serve := s.Services[asked.Target.String()]
+			if serve == nil {
+				asked.Reject(&rpc.Error{Code: "unavailable", Message: "No data lane handler registered for " + asked.Target.String()})
+				return
 			}
+			serve(&LaneRequest{asked, device, c.origin.Path})
 		},
 		Count: func(streams int) {
 			l.timing.Lock()

@@ -5,14 +5,15 @@ import (
 	"errors"
 	"io"
 	"sync"
-	"syscall"
 
+	"github.com/kettuai/kettu/native/core/internal/disk"
 	"github.com/kettuai/kettu/native/core/internal/js"
 	"github.com/kettuai/kettu/native/core/internal/remote/channel"
 	"github.com/kettuai/kettu/native/core/internal/remote/outbox"
 	"github.com/kettuai/kettu/native/core/internal/remote/port"
 	"github.com/kettuai/kettu/native/core/internal/remote/protocol"
 	"github.com/kettuai/kettu/native/core/internal/remote/rpc"
+	"github.com/kettuai/kettu/native/core/internal/remote/transfer"
 )
 
 // streamedOver is how long an answer is that goes as bytes, to a device that takes those. Small messages
@@ -293,8 +294,10 @@ func (s *session) sendStream(d *download) {
 		why := s.server.Texts.Error("internal", "remote.bytesUnreadable")
 		if err == errShort {
 			why = s.server.Texts.Error("internal", "remote.fileShort", "size", d.size)
-		} else if errno := syscall.Errno(0); errors.As(err, &errno) {
-			why.Log += " (" + errno.Error() + ")" // The error itself would name the file.
+		} else if transfer.Grew(err) {
+			why = s.server.Texts.Error("internal", "remote.archiveFileGrew")
+		} else if code := disk.Code(err); code != "" {
+			why.Log += " (" + code + ")" // The error itself would name the file.
 		}
 		s.server.Log("warn", "Device "+s.device+"'s download failed: "+why.Log)
 		s.outbox.EndStream(d.stream, why)

@@ -55,8 +55,9 @@ type Options struct {
 	// Notifications and Regions are nil where the host has none.
 	Notifications Notifications
 	Regions       Regions
-	// Lane serves the streams of data lanes, each in a goroutine of its own.
-	Lane func(*LaneRequest)
+	// Services serve the streams that devices open on data lanes, each in a goroutine of its own. They
+	// have the names of what the streams are for, such as core:inbox.
+	Services map[string]func(*LaneRequest)
 	// Admin passes on a request that the app itself answers. The params are good until it returns; the
 	// answer may come later, from any goroutine.
 	Admin func(device, method string, params js.Value, answer func(result js.Value, failed *rpc.Error))
