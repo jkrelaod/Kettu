@@ -113,13 +113,24 @@ type deflater struct {
 // SendText sends one JSON value, which the caller vouches for, and returns once its last frame is
 // written. An error ends the channel.
 func (c *Channel) SendText(value []byte, priority Priority) error {
-	value = wholeCharacters(value)
+	value = WholeCharacters(value)
 	if len(value) > MaxMessage {
 		return errTooLong
 	}
 	if len(value) <= compressOver {
 		return c.transmit(text, nil, value, priority)
 	}
+	return deflate(value, func(short []byte) error { return c.transmit(deflatedText, nil, short, priority) })
+}
+
+// Deflated is a value compressed as long texts go.
+func Deflated(value []byte) (short []byte) {
+	deflate(value, func(out []byte) error { short = bytes.Clone(out); return nil })
+	return short
+}
+
+// deflate compresses a value into memory that is used again after `use`.
+func deflate(value []byte, use func(short []byte) error) error {
 	d := writers.Get().(*deflater)
 	defer func() {
 		if d.out.Cap() > keep {
@@ -131,7 +142,7 @@ func (c *Channel) SendText(value []byte, priority Priority) error {
 	d.w.Reset(&d.out)
 	d.w.Write(value) // Writing into memory does not fail.
 	d.w.Close()
-	return c.transmit(deflatedText, nil, d.out.Bytes(), priority)
+	return use(d.out.Bytes())
 }
 
 // SendBytes sends bytes of a stream, in one frame when they are BytesPerFrame or fewer.
@@ -306,9 +317,9 @@ func zeros(b []byte) bool {
 	return true
 }
 
-// wholeCharacters writes half a character, which JSON.stringify gives as a lone \ud83d, as U+FFFD:
+// WholeCharacters writes half a character, which JSON.stringify gives as a lone \ud83d, as U+FFFD:
 // strict readers such as those of the phone apps refuse it with everything else in the message.
-func wholeCharacters(value []byte) []byte {
+func WholeCharacters(value []byte) []byte {
 	if !bytes.Contains(value, []byte(`\ud`)) {
 		return value
 	}

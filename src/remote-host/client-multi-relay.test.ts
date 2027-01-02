@@ -60,6 +60,9 @@ function tempDir(prefix: string): string {
   return dir
 }
 
+/** Left out while these tests run against the program of native/core, which has no streams here yet. */
+const unlessCore = it.skipIf(Boolean(process.env.KETTU_TEST_CORE))
+
 describe('dialRelay priority tiered failover and zero token leakage (#5930)', () => {
   it('advances at 0ms on explicit refusal or cooling-down tier, and staggers on silent blackhole', async () => {
     const relays = new FakeRelays()
@@ -620,34 +623,37 @@ describe('HostClient multi-relay priority routing, anti-flap failback, discovery
     expect(ownBCall?.token).toBe(OWN_B_KEY)
   })
 
-  it('dials Remote Desktop Data Lane in exact Direct -> P2P -> Allowed Relays (own/official only) order', async () => {
-    // Configure order: community first (MUST be filtered out for RD!), then official, then own-b.
-    const env = await setupComboEnv({
-      mode: 'priority',
-      order: ['community', 'official', `own:${OWN_B}`],
-      ownAInitiallyUp: false,
-      withDirect: true,
-    })
-    const communitySocketsBefore = env.relays.relay(COMMUNITY_HK).sockets.length
-    const mainSocketsBefore = env.relays.relay(MAIN).sockets.length
+  unlessCore(
+    'dials Remote Desktop Data Lane in exact Direct -> P2P -> Allowed Relays (own/official only) order',
+    async () => {
+      // Configure order: community first (MUST be filtered out for RD!), then official, then own-b.
+      const env = await setupComboEnv({
+        mode: 'priority',
+        order: ['community', 'official', `own:${OWN_B}`],
+        ownAInitiallyUp: false,
+        withDirect: true,
+      })
+      const communitySocketsBefore = env.relays.relay(COMMUNITY_HK).sockets.length
+      const mainSocketsBefore = env.relays.relay(MAIN).sockets.length
 
-    const stream = await env.client.openDataStream(env.knownHost.id, {
-      kind: 'plugin',
-      pluginId: REMOTE_DESKTOP_ID,
-      channel: REMOTE_DESKTOP_VIDEO_CHANNEL,
-    })
-    await stream.end()
+      const stream = await env.client.openDataStream(env.knownHost.id, {
+        kind: 'plugin',
+        pluginId: REMOTE_DESKTOP_ID,
+        channel: REMOTE_DESKTOP_VIDEO_CHANNEL,
+      })
+      await stream.end()
 
-    // Stage 1: Direct address was attempted first before falling back to allowed relays.
-    expect(env.directAttempts).toContain('192.168.1.50:47821')
-    // Stage 3: Community was skipped; OFFICIAL_SG (first allowed relay in chain) won!
-    const lane = env.client.dataLane(env.knownHost.id)!
-    expect(lane.via).toMatchObject({ relay: OFFICIAL_SG })
-    expect(lane.routeKind).toBe('official-relay')
-    // Zero RD dials ever hit COMMUNITY_HK or MAIN.
-    expect(env.relays.relay(COMMUNITY_HK).sockets.length).toBe(communitySocketsBefore)
-    expect(env.relays.relay(MAIN).sockets.length).toBe(mainSocketsBefore)
-  })
+      // Stage 1: Direct address was attempted first before falling back to allowed relays.
+      expect(env.directAttempts).toContain('192.168.1.50:47821')
+      // Stage 3: Community was skipped; OFFICIAL_SG (first allowed relay in chain) won!
+      const lane = env.client.dataLane(env.knownHost.id)!
+      expect(lane.via).toMatchObject({ relay: OFFICIAL_SG })
+      expect(lane.routeKind).toBe('official-relay')
+      // Zero RD dials ever hit COMMUNITY_HK or MAIN.
+      expect(env.relays.relay(COMMUNITY_HK).sockets.length).toBe(communitySocketsBefore)
+      expect(env.relays.relay(MAIN).sockets.length).toBe(mainSocketsBefore)
+    },
+  )
 
   it('connects on cold start to an official-only bare-IP host using verified activeRegions without dialing main or community', async () => {
     const OFFICIAL_IP = 'https://203.0.113.7:7443'

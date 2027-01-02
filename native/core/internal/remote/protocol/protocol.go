@@ -17,8 +17,8 @@ import (
 const (
 	Oldest    = 1
 	Resume    = 2 // A session waits for its device, which says what it received.
-	Push      = 2
 	Keepalive = 3
+	Push      = 4
 	Newest    = 4
 )
 

@@ -31,6 +31,11 @@ type Log func(level, text string)
 
 // File is one state file. Its data is asked for only as it is written.
 type File struct {
+	// Wait is how long changes are gathered before they are written, and Compact leaves out the space
+	// between them. Both may be set once the file is open.
+	Wait    time.Duration
+	Compact bool
+
 	name string
 	log  Log
 	data func() any
@@ -49,7 +54,7 @@ type File struct {
 // be understood, as when read returns what is wrong with it, is set aside, and all starts empty.
 // data gives what is to be written; it is called from any goroutine.
 func Open(name string, log Log, data func() any, read func(js.Object) (problem string)) (*File, error) {
-	f := &File{name: name, log: log, data: data}
+	f := &File{Wait: writeAfter, name: name, log: log, data: data}
 	text, err := os.ReadFile(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return f, nil
@@ -101,7 +106,7 @@ func (f *File) Changed() {
 	f.failed = 0
 	if !f.changed || f.timer == nil {
 		f.changed = true
-		f.after(writeAfter)
+		f.after(f.Wait)
 	}
 }
 
@@ -128,7 +133,11 @@ func (f *File) Flush() error {
 	if !changed {
 		return nil
 	}
-	text, err := json.Marshal(f.data(), js.Lenient, jsontext.WithIndent("  "))
+	form := jsontext.WithIndent("  ")
+	if f.Compact {
+		form = jsontext.Multiline(false)
+	}
+	text, err := json.Marshal(f.data(), js.Lenient, form)
 	if err == nil {
 		err = disk.Replace(f.name, append(text, '\n'))
 	}

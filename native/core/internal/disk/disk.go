@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"syscall"
 	"time"
 )
 
@@ -52,15 +53,27 @@ func WriteNew(name string, data []byte) error {
 	return errors.Join(err, file.Close())
 }
 
-// Rename moves a file or a folder. On Windows a scanner or indexer can hold a new one for a moment.
-func Rename(from, to string) error {
+// Rename moves a file or a folder.
+func Rename(from, to string) error { return Retry(func() error { return os.Rename(from, to) }) }
+
+// Retry changes a file's name or takes it away, which can take more than one attempt: on Windows a
+// scanner or indexer can hold a new file for a moment.
+func Retry(change func() error) error {
 	for attempt := 1; ; attempt++ {
-		err := os.Rename(from, to)
+		err := change()
 		if err == nil || attempt > 4 || !isHeld(err) {
 			return err
 		}
 		time.Sleep(time.Duration(attempt) * 50 * time.Millisecond)
 	}
+}
+
+// Code is the name that Unix has for a system's error, such as ENOENT, or nothing for another error.
+func Code(err error) string {
+	if errno, ok := errors.AsType[syscall.Errno](err); ok {
+		return codeOf(errno)
+	}
+	return ""
 }
 
 // IsFull tells whether the disk had no room for a file.

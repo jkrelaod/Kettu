@@ -418,6 +418,15 @@ export interface PluginViewPlace {
   about?: PluginViewAbout
 }
 
+/** A slot's subject belongs to its view ID, including when that view opens itself. */
+export function scopePluginViewPlace(place: PluginViewPlace, isRootView: boolean): PluginViewPlace {
+  if (isRootView || place.about === undefined) return place
+  return {
+    ...(place.sessionId !== undefined ? { sessionId: place.sessionId } : {}),
+    ...(place.projectPath !== undefined ? { projectPath: place.projectPath } : {}),
+  }
+}
+
 /** What the script is asked on `view.data`. */
 export interface PluginViewDataRequest {
   view: string

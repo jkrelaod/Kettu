@@ -225,6 +225,7 @@ const MAX_HOST_NAME = 256
 const REMOTE_HOST_ONLY: ReadonlySet<string> = new Set<HostMethod>([
   'media.authorize',
   'artifacts.content',
+  'artifacts.served',
   'artifacts.runtime',
 ])
 

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -68,19 +69,19 @@ func TestFile(t *testing.T) {
 		folder := filepath.Dir(name)
 		os.RemoveAll(folder)
 		os.WriteFile(folder, nil, 0o666)
-		logged = nil
-		f = &File{name: name, log: func(level, _ string) { logged = append(logged, level) }, data: func() any { return n }}
+		var failures atomic.Int64
+		f = &File{Wait: writeAfter, name: name, log: func(string, string) { failures.Add(1) }, data: func() any { return n }}
 		f.Changed()
-		if f.Flush() == nil || len(logged) != 1 {
-			t.Errorf("says %q", logged)
+		if f.Flush() == nil || failures.Load() != 1 {
+			t.Errorf("says %d failures", failures.Load())
 		}
 		time.Sleep(5 * time.Second)
 		synctest.Wait()
 		os.Remove(folder)
 		time.Sleep(10 * time.Second)
 		synctest.Wait()
-		if content() != "2\n" || len(logged) != 2 {
-			t.Errorf("holds %q after %d failures", content(), len(logged))
+		if content() != "2\n" || failures.Load() != 2 {
+			t.Errorf("holds %q after %d failures", content(), failures.Load())
 		}
 	})
 }

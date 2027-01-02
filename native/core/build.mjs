@@ -1,7 +1,8 @@
 // Builds kettu-core, the native program that reads usage logs, into a folder.
 // Usage:
 //   node native/core/build.mjs <folder> [--os <darwin|linux|win32>] [--arch <arm64|x64|universal>] [--tests] [--dev]
-// `--tests` adds the programs `pnpm test:core` runs the readers and the thread database with. A universal build is macOS's.
+// `--tests` adds the programs that `pnpm test:core` runs the readers, the thread database and the server for
+// devices with. A universal build is macOS's.
 // `--dev` is how `pnpm dev` calls it: the app runs without the program too, so nothing here stops it.
 
 import { spawnSync } from 'node:child_process'
@@ -99,6 +100,7 @@ if (values.dev) {
 if (values.tests) {
   build('./internal/readtest', 'readtest', folder, system, arch)
   build('./internal/storetest', 'storetest', folder, system, arch)
+  build('./internal/remotetest', 'remotetest', folder, system, arch)
 }
 
 function buildForDev() {

@@ -28,8 +28,8 @@ const SECRET_KEY = /key|token|secret|passw|credential|cookie|bearer|^(?:x[_-])?a
 const MAX_ID_CHARS = 128
 const MAX_LISTED_IDS = 20
 
-// The last part of a method that only reads or watches; logged at debug, as windows poll them.
-const READS = new Set([
+/** The last part of a method that only reads or watches; logged at debug, as windows poll them. */
+export const READS: ReadonlySet<string> = new Set([
   'archivedStats',
   'avatarUrl',
   'blob',

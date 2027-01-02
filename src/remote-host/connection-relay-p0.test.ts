@@ -75,11 +75,16 @@ describe('P0 connection and relay fixes', () => {
       urls: [MAIN],
       own: { url: OWN, pin: OWN_PIN },
     }
+    let waitingLink = ''
+    let confirmAttempt: string | null = null
     const pairing = new PairingCodes({
       hostKey: hostKey.publicKey,
       addresses: () => [],
       relay: () => hostRelay,
-      send: () => {},
+      send: (_codeId, state) => {
+        if (state.state === 'waiting') waitingLink = state.link
+        if (state.state === 'confirm') confirmAttempt = state.attempt ?? null
+      },
     })
     const server = new RemoteServer({
       staticKey: hostKey,
@@ -117,19 +122,7 @@ describe('P0 connection and relay fixes', () => {
     await expect.poll(() => relays.relay(OWN).hosts.has(relayId), POLL).toBe(true)
 
     // Open a pairing code and verify it encodes as v4 carrying both official and pinned own relay.
-    let waitingLink = ''
-    let confirmAttempt: string | null = null
-    const pairingWithListener = new PairingCodes({
-      hostKey: hostKey.publicKey,
-      addresses: () => [],
-      relay: () => hostRelay,
-      send: (_codeId, state) => {
-        if (state.state === 'waiting') waitingLink = state.link
-        if (state.state === 'confirm') confirmAttempt = state.attempt ?? null
-      },
-    })
-    ;(server.options as { pairing: PairingCodes }).pairing = pairingWithListener
-    pairingWithListener.open(1)
+    pairing.open(1)
     const fragment = waitingLink.slice(waitingLink.indexOf('#') + 1)
     const decoded = decodePairing(fragment)!
     expect(decoded.version).toBe(DUAL_RELAY_PAIRING_VERSION)
@@ -162,7 +155,7 @@ describe('P0 connection and relay fixes', () => {
 
     client.pair(1, decoded, 'MacBook Air')
     await expect.poll(() => confirmAttempt, POLL).not.toBeNull()
-    pairingWithListener.answer(1, { add: true, name: 'Laptop', attempt: confirmAttempt! })
+    pairing.answer(1, { add: true, name: 'Laptop', attempt: confirmAttempt! })
     await expect.poll(() => states.at(-1)?.state, POLL).toBe('added')
 
     expect(relays.relay(OWN).deviceTokens.length).toBeGreaterThan(0)

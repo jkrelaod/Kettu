@@ -337,13 +337,10 @@ func (s *Store) Push(id string) js.Value {
 	return nil
 }
 
-// SetPush keeps a device's notifications, or forgets them when push is missing.
+// SetPush keeps a device's notifications, or forgets them when push is missing. It does not wait for
+// them to be written, as Flush does.
 func (s *Store) SetPush(id string, push js.Value) bool {
-	ok := s.change(id, func(d *stored) bool { d.Push = push; return true })
-	if ok {
-		s.file.Flush()
-	}
-	return ok
+	return s.change(id, func(d *stored) bool { d.Push = push; return true })
 }
 
 // Flush writes what is not written yet.

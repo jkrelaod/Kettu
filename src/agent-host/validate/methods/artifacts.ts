@@ -46,10 +46,14 @@ import {
   type DiagramExportPictures,
   type DiagramStarter,
 } from '@shared/diagram-embed'
+import { isLocale } from '@shared/locale'
 import type { ValidatorsOf } from './types'
 import { shelfPatch } from '../artifact-shelf'
 import { requestShapes } from './shapes'
 import type { Platform } from '@shared/platform'
+
+/** As long as the head of a request may be at all. */
+const FRAME_PATH_CHARS = 16_384
 
 /** The artifact types the caller has a viewer for, by name; a later client's may be new here. */
 function knownTypes(o: Fields): { types?: string[] } {
@@ -175,6 +179,16 @@ export function artifactsValidators(platform: Platform): ValidatorsOf<'artifacts
       return {
         id: artifactId(o),
         ...(o.version === undefined ? {} : { version: version(o, 'version') }),
+      }
+    },
+    // The path is a browser's, and is read where it is looked up.
+    'artifacts.served': (params) => {
+      const o = fields(params)
+      if (!isLocale(o.locale)) throw invalidParams('locale must be a language of the app')
+      return {
+        id: artifactId(o),
+        path: string(o, 'path', FRAME_PATH_CHARS),
+        locale: o.locale,
       }
     },
     'artifacts.versions': artifact,

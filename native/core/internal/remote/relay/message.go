@@ -13,6 +13,9 @@ const (
 	HostsFeature     = "hosts"      // It lists an account's hosts to its devices.
 	AccessKeyFeature = "access-key" // The owner runs it, and hosts sign in with its key.
 	WebFeature       = "web"        // It serves the web client.
+	RegionsFeature   = "regions"    // It signs a list of its regions.
+	TokensFeature    = "relay-tokens"
+	ReportsFeature   = "reports" // It takes the report of a day's round trips.
 )
 
 // Ping is the text a socket sends to be answered with Pong.
@@ -124,7 +127,17 @@ func ProfileOf(key []byte, name, system string) *Profile {
 }
 
 // Region is one of the relays the main one lists.
-type Region struct{ ID, URL string }
+type Region struct {
+	ID    string            `json:"id"`
+	URL   string            `json:"url"`
+	Name  string            `json:"name,omitzero"`
+	Names map[string]string `json:"names,omitempty"`
+	// Pin is that of the certificate of a region at an address.
+	Pin string `json:"pin,omitzero"`
+	// Bulk tells that the region is for much data.
+	Bulk  bool  `json:"bulk,omitzero"`
+	Group Group `json:"group,omitzero"`
+}
 
 // Info is what a relay says of itself.
 type Info struct {
@@ -158,7 +171,7 @@ func ReadInfo(text []byte) *Info {
 		id, _ := region["id"].String()
 		at, _ := region["url"].String()
 		if at = Origin(at); regionID.MatchString(id) && at != "" {
-			info.Regions = append(info.Regions, Region{id, at})
+			info.Regions = append(info.Regions, Region{ID: id, URL: at})
 		}
 	}
 	for _, entry := range head(said["features"].Array(), 16) {
@@ -180,7 +193,7 @@ func List(main string, regions []Region) []Region {
 	if main == "" {
 		return nil
 	}
-	list := []Region{{"main", main}}
+	list := []Region{{ID: "main", URL: main}}
 next:
 	for _, region := range regions {
 		if region.URL == main {

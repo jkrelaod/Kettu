@@ -424,3 +424,25 @@ func Len(s string) (units int) {
 	}
 	return units
 }
+
+// Cut is the start of a string of at most `most` UTF-16 units, without half a character at its end.
+func Cut(s string, most int) string {
+	units := 0
+	for i, r := range s {
+		if units++; r > 0xffff {
+			units++
+		}
+		if units > most {
+			return s[:i]
+		}
+	}
+	return s
+}
+
+// Clip cuts a string that is longer, and ends it in an ellipsis then.
+func Clip(s string, most int) string {
+	if len(s) <= most || Len(s) <= most {
+		return s
+	}
+	return Cut(s, most-1) + "…"
+}

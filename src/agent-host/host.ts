@@ -12635,6 +12635,13 @@ export class AgentHost {
         }
         return artifacts.content(id, version)
       },
+      'artifacts.served': async (params, { device }) => {
+        if (!device) {
+          throw new HostError('forbidden', 'Only a paired device may call "artifacts.served"')
+        }
+        const { servedFile } = await import('./artifacts/served')
+        return servedFile(artifacts, params)
+      },
       'artifacts.versions': async ({ id }) => (await artifacts.versions(id)).map(versionSummary),
       'artifacts.changes': async ({ id, from, to, types }, { device }) => ({
         changes: changesFor(await artifacts.changes(id, from, to), device, types),

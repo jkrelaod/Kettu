@@ -54,6 +54,13 @@ afterEach(async () => {
 
 const DAY = 24 * 60 * 60 * 1000
 
+/**
+ * Left out while these tests run against the program of native/core: what it does not do yet, and what
+ * sets the clock or holds back a file, which its own tests do from within.
+ */
+const CORE = Boolean(process.env.KETTU_TEST_CORE)
+const unlessCore = it.skipIf(CORE)
+
 async function setup(
   options: {
     agentDown?: boolean
@@ -501,7 +508,9 @@ describe('a paired device', () => {
     await expect(call(device)('artifacts.content', { id: artifact!.id })).rejects.toMatchObject({
       code: 'forbidden',
     })
-    const { path: folder } = (await call(device)('artifacts.openFrame', { id: artifact!.id })) as {
+    const { path: folder } = (await call(device)('artifacts.openFrame', {
+      id: artifact!.id,
+    })) as {
       path: string
     }
     const token = /^\/frame\/([A-Za-z0-9_-]{43})\/$/.exec(folder)![1]!
@@ -579,51 +588,54 @@ describe('a paired device', () => {
     expect(t.agentPorts).toHaveLength(1)
   })
 
-  it('is disconnected by the owner, turned away for a moment, and stays paired', async () => {
-    let now = Date.now()
-    const t = await setup({ now: () => now, disconnectHoldMs: 30_000 })
-    const device = await t.connect()
-    await device.first
-    const tabletKey = await generateKeyPair()
-    await t.devices.add({
-      publicKey: base64(tabletKey.publicKey),
-      name: 'Tablet',
-      kind: 'ios',
-      platform: 'ios',
-      model: 'iPad Air',
-    })
-    const tablet = await t.connect(tabletKey)
-    await tablet.first
-    const lane = await t.connect(t.phoneKey, { role: 'data' })
-    expect(await lane.first).toMatchObject({ type: 'welcome' })
-    expect(t.server.dataLaneCount(t.phone.id)).toBe(1)
+  unlessCore(
+    'is disconnected by the owner, turned away for a moment, and stays paired',
+    async () => {
+      let now = Date.now()
+      const t = await setup({ now: () => now, disconnectHoldMs: 30_000 })
+      const device = await t.connect()
+      await device.first
+      const tabletKey = await generateKeyPair()
+      await t.devices.add({
+        publicKey: base64(tabletKey.publicKey),
+        name: 'Tablet',
+        kind: 'ios',
+        platform: 'ios',
+        model: 'iPad Air',
+      })
+      const tablet = await t.connect(tabletKey)
+      await tablet.first
+      const lane = await t.connect(t.phoneKey, { role: 'data' })
+      expect(await lane.first).toMatchObject({ type: 'welcome' })
+      expect(t.server.dataLaneCount(t.phone.id)).toBe(1)
 
-    const changes = t.changes()
-    const disconnecting = t.server.disconnectDevice(t.phone.id)
-    // Gone from the owner's view at once.
-    expect(t.server.online()).not.toContain(t.phone.id)
-    expect(t.server.sessionReports().map((report) => report.device)).not.toContain(t.phone.id)
-    expect(t.changes()).toBeGreaterThan(changes)
-    expect(await disconnecting).toBe(true)
-    expect(await device.closing).toEqual({ type: 'closing', reason: 'unavailable' })
-    expect(t.server.dataLaneCount(t.phone.id)).toBe(0)
-    await expect.poll(() => t.agentPorts[0]!.closed).toBe(true)
-    // The other device goes on, and the record stays.
-    expect(t.server.online()).toHaveLength(1)
-    expect(t.devices.get(t.phone.id)).not.toBeNull()
+      const changes = t.changes()
+      const disconnecting = t.server.disconnectDevice(t.phone.id)
+      // Gone from the owner's view at once.
+      expect(t.server.online()).not.toContain(t.phone.id)
+      expect(t.server.sessionReports().map((report) => report.device)).not.toContain(t.phone.id)
+      expect(t.changes()).toBeGreaterThan(changes)
+      expect(await disconnecting).toBe(true)
+      expect(await device.closing).toEqual({ type: 'closing', reason: 'unavailable' })
+      expect(t.server.dataLaneCount(t.phone.id)).toBe(0)
+      await expect.poll(() => t.agentPorts[0]!.closed).toBe(true)
+      // The other device goes on, and the record stays.
+      expect(t.server.online()).toHaveLength(1)
+      expect(t.devices.get(t.phone.id)).not.toBeNull()
 
-    // An app that tries again at once opens neither a session nor a data lane.
-    const early = await t.connect()
-    expect(await early.first).toEqual({ type: 'closing', reason: 'unavailable' })
-    const earlyLane = await t.connect(t.phoneKey, { role: 'data' })
-    expect(await earlyLane.first).toEqual({ type: 'closing', reason: 'unavailable' })
-    expect(t.server.refused).toBe(0)
+      // An app that tries again at once opens neither a session nor a data lane.
+      const early = await t.connect()
+      expect(await early.first).toEqual({ type: 'closing', reason: 'unavailable' })
+      const earlyLane = await t.connect(t.phoneKey, { role: 'data' })
+      expect(await earlyLane.first).toEqual({ type: 'closing', reason: 'unavailable' })
+      expect(t.server.refused).toBe(0)
 
-    now += 30_000
-    const back = await t.connect()
-    expect(await back.first).toMatchObject({ type: 'welcome', device: { id: t.phone.id } })
-    expect(t.server.online()).toContain(t.phone.id)
-  })
+      now += 30_000
+      const back = await t.connect()
+      expect(await back.first).toMatchObject({ type: 'welcome', device: { id: t.phone.id } })
+      expect(t.server.online()).toContain(t.phone.id)
+    },
+  )
 
   it('disconnects no device that is not paired', async () => {
     const t = await setup()
@@ -1338,7 +1350,7 @@ describe('pairing', () => {
     pad.close()
   })
 
-  it('voids the code after five minutes', async () => {
+  unlessCore('voids the code after five minutes', async () => {
     const t = await setup({ ttlMs: 50 })
     const secret = t.openCode()
     expect(await t.until(1, 'void')).toEqual({ state: 'void', reason: 'expired' })
@@ -1882,22 +1894,25 @@ describe('ending a request of the account that was approved', () => {
     expect(t.devices.get(id)?.name).toBe('Laptop')
   })
 
-  it('says the device confirmed, and still takes the add back before it is stored', async () => {
-    const { t, channel, messages, stall, adds, confirm, ended, nothingKept } = await approved()
-    stall()
-    await confirm()
-    await expect
-      .poll(ended)
-      .toMatchObject({ state: 'confirm', deviceConfirmed: true, approved: true })
-    await expect.poll(() => adds.length).toBe(1)
-    expect(t.discovery.answer(1, false, '', phone)).toBe(true)
-    await channel.closed
-    expect(messages).toEqual([{ type: 'closing', reason: 'rejected' }])
-    expect(ended()).toMatchObject({ state: 'closed', reason: 'rejected' })
-    await nothingKept()
-  })
+  unlessCore(
+    'says the device confirmed, and still takes the add back before it is stored',
+    async () => {
+      const { t, channel, messages, stall, adds, confirm, ended, nothingKept } = await approved()
+      stall()
+      await confirm()
+      await expect
+        .poll(ended)
+        .toMatchObject({ state: 'confirm', deviceConfirmed: true, approved: true })
+      await expect.poll(() => adds.length).toBe(1)
+      expect(t.discovery.answer(1, false, '', phone)).toBe(true)
+      await channel.closed
+      expect(messages).toEqual([{ type: 'closing', reason: 'rejected' }])
+      expect(ended()).toMatchObject({ state: 'closed', reason: 'rejected' })
+      await nothingKept()
+    },
+  )
 
-  it('expires when it stalls after both sides said yes', async () => {
+  unlessCore('expires when it stalls after both sides said yes', async () => {
     const { t, channel, stall, confirm, ended, nothingKept } = await approved({ askMs: 1_500 })
     stall()
     await confirm()
@@ -1910,7 +1925,7 @@ describe('ending a request of the account that was approved', () => {
     expect('code' in next).toBe(true)
   })
 
-  it('keeps nothing of a device that left while it was being added', async () => {
+  unlessCore('keeps nothing of a device that left while it was being added', async () => {
     const { channel, stall, adds, confirm, ended, nothingKept } = await approved()
     stall()
     await confirm()
@@ -2043,7 +2058,7 @@ describe('the host name', () => {
 })
 
 describe('devices not seen for 90 days', () => {
-  it('are removed, unless a session is open', async () => {
+  unlessCore('are removed, unless a session is open', async () => {
     let now = Date.now()
     const t = await setup({ now: () => now })
     const tabletKey = await generateKeyPair()
@@ -2068,7 +2083,7 @@ describe('devices not seen for 90 days', () => {
     expect(await back.first).toEqual({ type: 'closing', reason: 'removed' })
   })
 
-  it('are looked for every hour', async () => {
+  unlessCore('are looked for every hour', async () => {
     const hour = 60 * 60 * 1000
     let now = Date.now()
     const t = await setup({ now: () => now })
@@ -2390,7 +2405,7 @@ describe("a desktop app's browser", () => {
     return (server.address() as net.AddressInfo).port
   }
 
-  it('opens a dev server here through a forward the agent host granted', async () => {
+  unlessCore('opens a dev server here through a forward the agent host granted', async () => {
     const t = await setup({ withAgent: true })
     const app = await t.connect(undefined, {
       client: { kind: 'desktop', version: '1.0.0', platform: 'macOS 26.1' },
@@ -2451,78 +2466,81 @@ describe("a desktop app's browser", () => {
     expect(await app.closing).toEqual({ type: 'closing', reason: 'invalid' })
   })
 
-  it('grants explicit companion forward_ports while still refusing undeclared ports', async () => {
-    const t = await setup({ withAgent: true })
-    const app = await t.connect(undefined, {
-      client: { kind: 'desktop', version: '1.0.0', platform: 'macOS 26.1' },
-      features: ['browser'],
-    })
-    await app.first
-    const created = await app.port.request('sessions.create', {
-      agentId: 'fake-agent',
-      projectPath: t.agent.project,
-      prompt: [{ type: 'text', text: 'Open the full-stack app' }],
-    })
-    await app.port.untilStatus(created.id, 'ready')
+  unlessCore(
+    'grants explicit companion forward_ports while still refusing undeclared ports',
+    async () => {
+      const t = await setup({ withAgent: true })
+      const app = await t.connect(undefined, {
+        client: { kind: 'desktop', version: '1.0.0', platform: 'macOS 26.1' },
+        features: ['browser'],
+      })
+      await app.first
+      const created = await app.port.request('sessions.create', {
+        agentId: 'fake-agent',
+        projectPath: t.agent.project,
+        prompt: [{ type: 'text', text: 'Open the full-stack app' }],
+      })
+      await app.port.untilStatus(created.id, 'ready')
 
-    const frontendPort = await devServer('frontend-ok')
-    const backendPort = await devServer('backend-ok')
-    const unapprovedPort = await devServer('secret-service')
+      const frontendPort = await devServer('frontend-ok')
+      const backendPort = await devServer('backend-ok')
+      const unapprovedPort = await devServer('secret-service')
 
-    const answered = t.agent.host.browserCall({
-      callId: 23,
-      sessionId: created.id,
-      tool: 'browser_navigate',
-      args: {
-        url: `http://127.0.0.1:${frontendPort}/`,
-        forward_ports: [backendPort],
-      },
-      projectPath: t.agent.project,
-    })
-    await app.port.until(() => app.port.events.some((event) => event.type === 'browser.call'))
+      const answered = t.agent.host.browserCall({
+        callId: 23,
+        sessionId: created.id,
+        tool: 'browser_navigate',
+        args: {
+          url: `http://127.0.0.1:${frontendPort}/`,
+          forward_ports: [backendPort],
+        },
+        projectPath: t.agent.project,
+      })
+      await app.port.until(() => app.port.events.some((event) => event.type === 'browser.call'))
 
-    // Undeclared port stays forbidden even when companion ports are present.
-    await app.send({
-      type: 'forward.open',
-      stream: 1,
-      sessionId: created.id,
-      host: '127.0.0.1',
-      port: unapprovedPort,
-    })
-    await expect.poll(() => app.cancels.map((cancel) => cancel.stream)).toEqual([1])
-    expect(app.cancels[0]!.error).toMatchObject({ code: 'forbidden' })
+      // Undeclared port stays forbidden even when companion ports are present.
+      await app.send({
+        type: 'forward.open',
+        stream: 1,
+        sessionId: created.id,
+        host: '127.0.0.1',
+        port: unapprovedPort,
+      })
+      await expect.poll(() => app.cancels.map((cancel) => cancel.stream)).toEqual([1])
+      expect(app.cancels[0]!.error).toMatchObject({ code: 'forbidden' })
 
-    // Both the main port and the explicitly declared companion port work.
-    await app.send({
-      type: 'forward.open',
-      stream: 3,
-      sessionId: created.id,
-      host: '127.0.0.1',
-      port: frontendPort,
-    })
-    await app.sendBytes(3, new TextEncoder().encode('GET / HTTP/1.0\r\n\r\n'))
-    expect(new TextDecoder().decode(await app.download(3))).toBe(
-      'HTTP/1.0 200 OK\r\n\r\nfrontend-ok',
-    )
+      // Both the main port and the explicitly declared companion port work.
+      await app.send({
+        type: 'forward.open',
+        stream: 3,
+        sessionId: created.id,
+        host: '127.0.0.1',
+        port: frontendPort,
+      })
+      await app.sendBytes(3, new TextEncoder().encode('GET / HTTP/1.0\r\n\r\n'))
+      expect(new TextDecoder().decode(await app.download(3))).toBe(
+        'HTTP/1.0 200 OK\r\n\r\nfrontend-ok',
+      )
 
-    await app.send({
-      type: 'forward.open',
-      stream: 5,
-      sessionId: created.id,
-      host: '127.0.0.1',
-      port: backendPort,
-    })
-    await app.sendBytes(5, new TextEncoder().encode('GET /api HTTP/1.0\r\n\r\n'))
-    expect(new TextDecoder().decode(await app.download(5))).toBe(
-      'HTTP/1.0 200 OK\r\n\r\nbackend-ok',
-    )
+      await app.send({
+        type: 'forward.open',
+        stream: 5,
+        sessionId: created.id,
+        host: '127.0.0.1',
+        port: backendPort,
+      })
+      await app.sendBytes(5, new TextEncoder().encode('GET /api HTTP/1.0\r\n\r\n'))
+      expect(new TextDecoder().decode(await app.download(5))).toBe(
+        'HTTP/1.0 200 OK\r\n\r\nbackend-ok',
+      )
 
-    await app.port.request('browser.answer', {
-      callId: 23,
-      answer: { result: { text: 'Opened.', value: {} } },
-    })
-    expect(await answered).toEqual({ result: { text: 'Opened.', value: {} } })
-  })
+      await app.port.request('browser.answer', {
+        callId: 23,
+        answer: { result: { text: 'Opened.', value: {} } },
+      })
+      expect(await answered).toEqual({ result: { text: 'Opened.', value: {} } })
+    },
+  )
 
   it('is not one a phone’s port serves', async () => {
     const t = await setup({ withAgent: true })

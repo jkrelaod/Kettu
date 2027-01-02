@@ -544,6 +544,18 @@ export interface ArtifactContentFile {
 }
 
 /**
+ * What a browser is answered with that asks for a file of an artifact's frame: the text itself,
+ * where the file lies on disk, or its name among the files of the type viewers. A `strict`
+ * artifact's pages load nothing from elsewhere; a `loose` page may, and so could send out what it
+ * reads.
+ */
+export type FrameFile =
+  | { tooLarge: true }
+  | ({ type: string; strict?: boolean; loose?: boolean } & (
+      { text: string } | { file: string } | { viewer: string }
+    ))
+
+/**
  * The host's answer to `host:artifact-content-request`: the version's files, and `key`, which
  * names what they are together, for its thumbnail.
  */

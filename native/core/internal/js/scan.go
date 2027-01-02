@@ -109,6 +109,8 @@ type reader struct {
 	text  []byte
 	names []string
 	met   bool
+	// start is where the value begins that eachPart calls with.
+	start int
 }
 
 // endOf is where the value ends that begins at `at`, or -1 when there is no valid one.
@@ -179,6 +181,7 @@ func (r *reader) eachPart(at, depth int, part func(name, value []byte)) int {
 			return -1
 		}
 		if part != nil {
+			r.start = at
 			part(name, text[at:end:end])
 		}
 		if at = afterSpace(text, end); at >= len(text) {

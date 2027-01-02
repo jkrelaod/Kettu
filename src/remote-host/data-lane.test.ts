@@ -39,6 +39,9 @@ import { memoryPorts, memoryTransports } from './testing/memory'
 
 const base64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64')
 
+/** Left out while these tests run against the program of native/core, which has no streams here yet. */
+const unlessCore = it.skipIf(Boolean(process.env.KETTU_TEST_CORE))
+
 const cleanups: (() => Promise<void>)[] = []
 
 afterEach(async () => {
@@ -201,127 +204,130 @@ async function setupPair(
 }
 
 describe('端到端 Data Lane 握手、路由与安全隔离', () => {
-  it('完成 Noise_IK role=data 握手并按优先级分派到 DataLaneRouter，且绝不创建控制面会话', async () => {
-    const env = await setupPair()
+  unlessCore(
+    '完成 Noise_IK role=data 握手并按优先级分派到 DataLaneRouter，且绝不创建控制面会话',
+    async () => {
+      const env = await setupPair()
 
-    // 验证控制面 welcome 声明 data-lane 能力
-    const [ctrlDev, ctrlHost] = memoryTransports()
-    env.server.accept(ctrlHost, 'direct')
-    const ctrl = await connectDevice({
-      transport: ctrlDev,
-      hostKey: env.hostKey.publicKey,
-      key: env.deviceKey,
-      hello: { protocol: { min: 1, max: PROTOCOL_VERSION } },
-    })
-    const ctrlWelcome = (await ctrl.first) as { features: string[] }
-    expect(ctrlWelcome.features).toContain(DATA_LANE_FEATURE)
-    ctrl.close()
-    await vi.waitFor(() => expect(env.server.online()).toEqual([]))
-
-    const callsBeforeData = env.getOpenAgentPortCalls()
-
-    // 注册核心服务、精确插件、插件级通配与全局插件通配
-    const dispatched: string[] = []
-    env.router.registerCore('sync', (req) => {
-      dispatched.push(`core:sync:${req.device.id}:${req.via}:${String(req.meta?.tag ?? '')}`)
-      const stream = req.accept()
-      stream.onData((chunk) => {
-        stream.consume(chunk.length)
-        void stream.write(chunk)
+      // 验证控制面 welcome 声明 data-lane 能力
+      const [ctrlDev, ctrlHost] = memoryTransports()
+      env.server.accept(ctrlHost, 'direct')
+      const ctrl = await connectDevice({
+        transport: ctrlDev,
+        hostKey: env.hostKey.publicKey,
+        key: env.deviceKey,
+        hello: { protocol: { min: 1, max: PROTOCOL_VERSION } },
       })
-      stream.onEnd(() => void stream.end())
-    })
-    const unregisterExact = env.router.registerPlugin('drop', 'files', (req) => {
-      dispatched.push('plugin:drop:files')
-      const s = req.accept()
-      void s.write(new TextEncoder().encode('exact-drop')).then(() => s.end())
-    })
-    env.router.registerPluginWildcard((req) => {
-      dispatched.push(`plugin-wildcard:${req.target.kind === 'plugin' ? req.target.channel : ''}`)
-      const s = req.accept()
-      void s.write(new TextEncoder().encode('drop-wildcard')).then(() => s.end())
-    }, 'drop')
-    env.router.registerPluginWildcard((req) => {
-      if (req.target.kind === 'plugin' && req.target.pluginId === 'blocked-plugin') {
-        req.reject({ code: 'forbidden', message: 'Permission remote.stream missing' })
-        return
-      }
-      dispatched.push(
-        `global-wildcard:${req.target.kind === 'plugin' ? `${req.target.pluginId}:${req.target.channel}` : ''}`,
+      const ctrlWelcome = (await ctrl.first) as { features: string[] }
+      expect(ctrlWelcome.features).toContain(DATA_LANE_FEATURE)
+      ctrl.close()
+      await vi.waitFor(() => expect(env.server.online()).toEqual([]))
+
+      const callsBeforeData = env.getOpenAgentPortCalls()
+
+      // 注册核心服务、精确插件、插件级通配与全局插件通配
+      const dispatched: string[] = []
+      env.router.registerCore('sync', (req) => {
+        dispatched.push(`core:sync:${req.device.id}:${req.via}:${String(req.meta?.tag ?? '')}`)
+        const stream = req.accept()
+        stream.onData((chunk) => {
+          stream.consume(chunk.length)
+          void stream.write(chunk)
+        })
+        stream.onEnd(() => void stream.end())
+      })
+      const unregisterExact = env.router.registerPlugin('drop', 'files', (req) => {
+        dispatched.push('plugin:drop:files')
+        const s = req.accept()
+        void s.write(new TextEncoder().encode('exact-drop')).then(() => s.end())
+      })
+      env.router.registerPluginWildcard((req) => {
+        dispatched.push(`plugin-wildcard:${req.target.kind === 'plugin' ? req.target.channel : ''}`)
+        const s = req.accept()
+        void s.write(new TextEncoder().encode('drop-wildcard')).then(() => s.end())
+      }, 'drop')
+      env.router.registerPluginWildcard((req) => {
+        if (req.target.kind === 'plugin' && req.target.pluginId === 'blocked-plugin') {
+          req.reject({ code: 'forbidden', message: 'Permission remote.stream missing' })
+          return
+        }
+        dispatched.push(
+          `global-wildcard:${req.target.kind === 'plugin' ? `${req.target.pluginId}:${req.target.channel}` : ''}`,
+        )
+        const s = req.accept()
+        void s.write(new TextEncoder().encode('global-bus')).then(() => s.end())
+      })
+
+      // 1) core:sync 双向回声
+      const syncStream = await env.client.openDataStream(
+        env.knownHost.id,
+        { kind: 'core', service: 'sync' },
+        { tag: 'snap-1' },
       )
-      const s = req.accept()
-      void s.write(new TextEncoder().encode('global-bus')).then(() => s.end())
-    })
+      const echoPromise = readStreamAll(syncStream)
+      await syncStream.write(new TextEncoder().encode('hello-data-lane'))
+      await syncStream.end()
+      expect(new TextDecoder().decode(await echoPromise)).toBe('hello-data-lane')
 
-    // 1) core:sync 双向回声
-    const syncStream = await env.client.openDataStream(
-      env.knownHost.id,
-      { kind: 'core', service: 'sync' },
-      { tag: 'snap-1' },
-    )
-    const echoPromise = readStreamAll(syncStream)
-    await syncStream.write(new TextEncoder().encode('hello-data-lane'))
-    await syncStream.end()
-    expect(new TextDecoder().decode(await echoPromise)).toBe('hello-data-lane')
+      // 验证完全不触发 openAgentPort，也不产生控制面会话
+      expect(env.getOpenAgentPortCalls()).toBe(callsBeforeData)
+      expect(env.server.online()).toEqual([])
+      expect(env.server.dataLaneCount(env.paired.id)).toBe(1)
+      expect(env.client.dataLaneCount(env.knownHost.id)).toBe(1)
 
-    // 验证完全不触发 openAgentPort，也不产生控制面会话
-    expect(env.getOpenAgentPortCalls()).toBe(callsBeforeData)
-    expect(env.server.online()).toEqual([])
-    expect(env.server.dataLaneCount(env.paired.id)).toBe(1)
-    expect(env.client.dataLaneCount(env.knownHost.id)).toBe(1)
-
-    // 2) 插件路由优先级：精确 > 插件通配 > 全局通配
-    const exactStream = await env.client.openDataStream(env.knownHost.id, {
-      kind: 'plugin',
-      pluginId: 'drop',
-      channel: 'files',
-    })
-    await exactStream.end()
-    expect(new TextDecoder().decode(await readStreamAll(exactStream))).toBe('exact-drop')
-
-    unregisterExact()
-    const pluginWildStream = await env.client.openDataStream(env.knownHost.id, {
-      kind: 'plugin',
-      pluginId: 'drop',
-      channel: 'files',
-    })
-    await pluginWildStream.end()
-    expect(new TextDecoder().decode(await readStreamAll(pluginWildStream))).toBe('drop-wildcard')
-
-    const globalWildStream = await env.client.openDataStream(env.knownHost.id, {
-      kind: 'plugin',
-      pluginId: 'dev-tunnel',
-      channel: 'tcp/3000',
-    })
-    await globalWildStream.end()
-    expect(new TextDecoder().decode(await readStreamAll(globalWildStream))).toBe('global-bus')
-
-    // 3) 处理器拒绝与未注册核心服务分别返回 forbidden 与 unavailable
-    await expect(
-      env.client.openDataStream(env.knownHost.id, {
+      // 2) 插件路由优先级：精确 > 插件通配 > 全局通配
+      const exactStream = await env.client.openDataStream(env.knownHost.id, {
         kind: 'plugin',
-        pluginId: 'blocked-plugin',
-        channel: 'any',
-      }),
-    ).rejects.toMatchObject({ code: 'forbidden' })
-    await expect(
-      env.client.openDataStream(env.knownHost.id, { kind: 'core', service: 'inbox' }),
-    ).rejects.toMatchObject({ code: 'unavailable' })
+        pluginId: 'drop',
+        channel: 'files',
+      })
+      await exactStream.end()
+      expect(new TextDecoder().decode(await readStreamAll(exactStream))).toBe('exact-drop')
 
-    expect(dispatched).toEqual([
-      `core:sync:${env.paired.id}:direct:snap-1`,
-      'plugin:drop:files',
-      'plugin-wildcard:files',
-      'global-wildcard:dev-tunnel:tcp/3000',
-    ])
+      unregisterExact()
+      const pluginWildStream = await env.client.openDataStream(env.knownHost.id, {
+        kind: 'plugin',
+        pluginId: 'drop',
+        channel: 'files',
+      })
+      await pluginWildStream.end()
+      expect(new TextDecoder().decode(await readStreamAll(pluginWildStream))).toBe('drop-wildcard')
 
-    // 4) 移除设备时立即关闭该设备的服务端与客户端数据面连接
-    await env.server.removeDevice(env.paired.id)
-    await vi.waitFor(() => {
-      expect(env.server.dataLaneCount(env.paired.id)).toBe(0)
-      expect(env.client.dataLaneCount(env.knownHost.id)).toBe(0)
-    })
-  })
+      const globalWildStream = await env.client.openDataStream(env.knownHost.id, {
+        kind: 'plugin',
+        pluginId: 'dev-tunnel',
+        channel: 'tcp/3000',
+      })
+      await globalWildStream.end()
+      expect(new TextDecoder().decode(await readStreamAll(globalWildStream))).toBe('global-bus')
+
+      // 3) 处理器拒绝与未注册核心服务分别返回 forbidden 与 unavailable
+      await expect(
+        env.client.openDataStream(env.knownHost.id, {
+          kind: 'plugin',
+          pluginId: 'blocked-plugin',
+          channel: 'any',
+        }),
+      ).rejects.toMatchObject({ code: 'forbidden' })
+      await expect(
+        env.client.openDataStream(env.knownHost.id, { kind: 'core', service: 'inbox' }),
+      ).rejects.toMatchObject({ code: 'unavailable' })
+
+      expect(dispatched).toEqual([
+        `core:sync:${env.paired.id}:direct:snap-1`,
+        'plugin:drop:files',
+        'plugin-wildcard:files',
+        'global-wildcard:dev-tunnel:tcp/3000',
+      ])
+
+      // 4) 移除设备时立即关闭该设备的服务端与客户端数据面连接
+      await env.server.removeDevice(env.paired.id)
+      await vi.waitFor(() => {
+        expect(env.server.dataLaneCount(env.paired.id)).toBe(0)
+        expect(env.client.dataLaneCount(env.knownHost.id)).toBe(0)
+      })
+    },
+  )
 
   it('配对握手阶段禁止直接建立 role=data 数据面连接', async () => {
     const env = await setupPair()
@@ -483,148 +489,154 @@ describe('Data Lane 60 秒空闲回收与透明重建', () => {
     expect(hostEnded).toBe(1)
   })
 
-  it('端到端空闲回收：有活跃流时不回收，零活跃流超时后自动断开并在下次开流时透明重建', async () => {
-    const idleMs = 250
-    const env = await setupPair({ dataLaneIdleMs: idleMs })
-    env.router.registerCore('sync', (req) => {
-      const s = req.accept()
-      s.onData((chunk) => {
-        s.consume(chunk.length)
-        void s.write(chunk)
+  unlessCore(
+    '端到端空闲回收：有活跃流时不回收，零活跃流超时后自动断开并在下次开流时透明重建',
+    async () => {
+      const idleMs = 250
+      const env = await setupPair({ dataLaneIdleMs: idleMs })
+      env.router.registerCore('sync', (req) => {
+        const s = req.accept()
+        s.onData((chunk) => {
+          s.consume(chunk.length)
+          void s.write(chunk)
+        })
+        s.onEnd(() => void s.end())
       })
-      s.onEnd(() => void s.end())
-    })
 
-    const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
-    const waitUntil = async (cond: () => boolean, timeoutMs = 10_000): Promise<void> => {
-      const deadline = Date.now() + timeoutMs
-      while (!cond()) {
-        if (Date.now() > deadline) throw new Error('Timed out waiting for condition')
-        await sleep(15)
+      const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+      const waitUntil = async (cond: () => boolean, timeoutMs = 10_000): Promise<void> => {
+        const deadline = Date.now() + timeoutMs
+        while (!cond()) {
+          if (Date.now() > deadline) throw new Error('Timed out waiting for condition')
+          await sleep(15)
+        }
       }
-    }
 
-    // 开启一条长流并持有超过空闲阈值（450ms > 250ms），验证期间绝不断开。
-    const stream1 = await env.client.openDataStream(env.knownHost.id, {
-      kind: 'core',
-      service: 'sync',
-    })
-    const lane1 = env.client.dataLane(env.knownHost.id)
-    expect(lane1).not.toBeNull()
-    expect(env.server.dataLaneCount(env.paired.id)).toBe(1)
+      // 开启一条长流并持有超过空闲阈值（450ms > 250ms），验证期间绝不断开。
+      const stream1 = await env.client.openDataStream(env.knownHost.id, {
+        kind: 'core',
+        service: 'sync',
+      })
+      const lane1 = env.client.dataLane(env.knownHost.id)
+      expect(lane1).not.toBeNull()
+      expect(env.server.dataLaneCount(env.paired.id)).toBe(1)
 
-    await sleep(450)
-    expect(lane1?.closed).toBe(false)
-    expect(env.server.dataLaneCount(env.paired.id)).toBe(1)
+      await sleep(450)
+      expect(lane1?.closed).toBe(false)
+      expect(env.server.dataLaneCount(env.paired.id)).toBe(1)
 
-    // 结束该流使活跃流数归零：初始仍存活，超过 idleMs 后双端自动断开连接。
-    await stream1.end()
-    await stream1.done
-    expect(lane1?.closed).toBe(false)
-    expect(env.client.dataLaneCount(env.knownHost.id)).toBe(1)
-    expect(env.server.dataLaneCount(env.paired.id)).toBe(1)
+      // 结束该流使活跃流数归零：初始仍存活，超过 idleMs 后双端自动断开连接。
+      await stream1.end()
+      await stream1.done
+      expect(lane1?.closed).toBe(false)
+      expect(env.client.dataLaneCount(env.knownHost.id)).toBe(1)
+      expect(env.server.dataLaneCount(env.paired.id)).toBe(1)
 
-    await waitUntil(
-      () =>
-        lane1?.closed === true &&
-        env.client.dataLaneCount(env.knownHost.id) === 0 &&
-        env.server.dataLaneCount(env.paired.id) === 0,
-    )
+      await waitUntil(
+        () =>
+          lane1?.closed === true &&
+          env.client.dataLaneCount(env.knownHost.id) === 0 &&
+          env.server.dataLaneCount(env.paired.id) === 0,
+      )
 
-    // 再次调用 openDataStream 透明重建一条全新的数据面连接并成功回显传输。
-    const stream2 = await env.client.openDataStream(env.knownHost.id, {
-      kind: 'core',
-      service: 'sync',
-    })
-    const lane2 = env.client.dataLane(env.knownHost.id)
-    expect(lane2).not.toBeNull()
-    expect(lane2).not.toBe(lane1)
+      // 再次调用 openDataStream 透明重建一条全新的数据面连接并成功回显传输。
+      const stream2 = await env.client.openDataStream(env.knownHost.id, {
+        kind: 'core',
+        service: 'sync',
+      })
+      const lane2 = env.client.dataLane(env.knownHost.id)
+      expect(lane2).not.toBeNull()
+      expect(lane2).not.toBe(lane1)
 
-    const echoPromise = readStreamAll(stream2)
-    await stream2.write(new TextEncoder().encode('after-idle-reconnect'))
-    await stream2.end()
-    const echoed = await echoPromise
-    expect(new TextDecoder().decode(echoed)).toBe('after-idle-reconnect')
-  })
+      const echoPromise = readStreamAll(stream2)
+      await stream2.write(new TextEncoder().encode('after-idle-reconnect'))
+      await stream2.end()
+      const echoed = await echoPromise
+      expect(new TextDecoder().decode(echoed)).toBe('after-idle-reconnect')
+    },
+  )
 })
 
 describe('Data Lane 与 Control Lane 物理隔离验证', () => {
-  it('满载大流与背压阻塞的 Data Lane 不阻塞也不延迟 Control Lane RPC 和保活心跳', async () => {
-    const env = await setupPair()
+  unlessCore(
+    '满载大流与背压阻塞的 Data Lane 不阻塞也不延迟 Control Lane RPC 和保活心跳',
+    async () => {
+      const env = await setupPair()
 
-    // 建立一条控制面连接（模拟正常对话 RPC 与保活心跳）
-    const [ctrlDev, ctrlHost] = memoryTransports()
-    env.server.accept(ctrlHost, 'direct')
-    const ctrl = await connectDevice({
-      transport: ctrlDev,
-      hostKey: env.hostKey.publicKey,
-      key: env.deviceKey,
-      hello: { protocol: { min: 1, max: PROTOCOL_VERSION } },
-    })
-    await ctrl.first
+      // 建立一条控制面连接（模拟正常对话 RPC 与保活心跳）
+      const [ctrlDev, ctrlHost] = memoryTransports()
+      env.server.accept(ctrlHost, 'direct')
+      const ctrl = await connectDevice({
+        transport: ctrlDev,
+        hostKey: env.hostKey.publicKey,
+        key: env.deviceKey,
+        hello: { protocol: { min: 1, max: PROTOCOL_VERSION } },
+      })
+      await ctrl.first
 
-    // 在服务端挂载数据面处理器：一条慢流故意不消费制造背压，一条大流量流接收 1 MiB 数据
-    let bulkReceived = 0
-    let slowServerStream!: MuxStream
-    env.router.registerCore('inbox', (req) => {
-      const s = req.accept({ initWindow: req.meta?.slow ? 4096 : 128 * 1024 })
-      if (req.meta?.slow) {
-        slowServerStream = s
-        s.onData(() => {
-          // 故意不调用 consume，令发送端信用清零挂起
-        })
-      } else {
-        s.onData((chunk) => {
-          bulkReceived += chunk.length
-          s.consume(chunk.length)
-        })
-        s.onEnd(() => void s.end())
-      }
-    })
+      // 在服务端挂载数据面处理器：一条慢流故意不消费制造背压，一条大流量流接收 1 MiB 数据
+      let bulkReceived = 0
+      let slowServerStream!: MuxStream
+      env.router.registerCore('inbox', (req) => {
+        const s = req.accept({ initWindow: req.meta?.slow ? 4096 : 128 * 1024 })
+        if (req.meta?.slow) {
+          slowServerStream = s
+          s.onData(() => {
+            // 故意不调用 consume，令发送端信用清零挂起
+          })
+        } else {
+          s.onData((chunk) => {
+            bulkReceived += chunk.length
+            s.consume(chunk.length)
+          })
+          s.onEnd(() => void s.end())
+        }
+      })
 
-    // 1) 在 Data Lane 上同时启动被背压冻结的慢流 + 1 MiB 满载大流
-    const slowStream = await env.client.openDataStream(
-      env.knownHost.id,
-      { kind: 'core', service: 'inbox' },
-      { slow: true },
-    )
-    const bulkStream = await env.client.openDataStream(
-      env.knownHost.id,
-      { kind: 'core', service: 'inbox' },
-      { slow: false },
-    )
+      // 1) 在 Data Lane 上同时启动被背压冻结的慢流 + 1 MiB 满载大流
+      const slowStream = await env.client.openDataStream(
+        env.knownHost.id,
+        { kind: 'core', service: 'inbox' },
+        { slow: true },
+      )
+      const bulkStream = await env.client.openDataStream(
+        env.knownHost.id,
+        { kind: 'core', service: 'inbox' },
+        { slow: false },
+      )
 
-    const slowBlockedWrite = slowStream.write(new Uint8Array(16 * 1024)).catch(() => {})
-    const bulkPayload = new Uint8Array(1024 * 1024)
-    for (let i = 0; i < bulkPayload.length; i += 4096) bulkPayload[i] = i & 0xff
-    const bulkTransfer = bulkStream.write(bulkPayload).then(() => bulkStream.end())
+      const slowBlockedWrite = slowStream.write(new Uint8Array(16 * 1024)).catch(() => {})
+      const bulkPayload = new Uint8Array(1024 * 1024)
+      for (let i = 0; i < bulkPayload.length; i += 4096) bulkPayload[i] = i & 0xff
+      const bulkTransfer = bulkStream.write(bulkPayload).then(() => bulkStream.end())
 
-    // 2) 在 Data Lane 满载并发运行期间，连续通过控制面发送 10 轮 RPC 与保活 ping
-    const rpcPromises = Array.from({ length: 10 }, (_, idx) =>
-      ctrl.port.request('sessions.list', { seq: idx } as never),
-    )
-    const pingPongsBefore = ctrl.keepalive.length
-    await ctrl.send({ type: 'ping' })
-    await ctrl.send({ type: 'ping' })
+      // 2) 在 Data Lane 满载并发运行期间，连续通过控制面发送 10 轮 RPC 与保活 ping
+      const rpcPromises = Array.from({ length: 10 }, (_, idx) =>
+        ctrl.port.request('sessions.list', { seq: idx } as never),
+      )
+      const pingPongsBefore = ctrl.keepalive.length
+      await ctrl.send({ type: 'ping' })
+      await ctrl.send({ type: 'ping' })
 
-    const rpcResults = await Promise.all(rpcPromises)
-    expect(rpcResults).toHaveLength(10)
-    await vi.waitFor(() => {
-      const pongs = ctrl.keepalive.slice(pingPongsBefore).filter((k) => k === 'pong')
-      expect(pongs.length).toBeGreaterThanOrEqual(2)
-    })
+      const rpcResults = await Promise.all(rpcPromises)
+      expect(rpcResults).toHaveLength(10)
+      await vi.waitFor(() => {
+        const pongs = ctrl.keepalive.slice(pingPongsBefore).filter((k) => k === 'pong')
+        expect(pongs.length).toBeGreaterThanOrEqual(2)
+      })
 
-    // 3) 慢流仍处于背压状态，大流顺利完成全部 1 MiB 写入，随后释放慢流
-    await bulkTransfer
-    await bulkStream.done
-    expect(bulkReceived).toBe(bulkPayload.length)
-    expect(slowStream.sendCredit).toBe(0)
+      // 3) 慢流仍处于背压状态，大流顺利完成全部 1 MiB 写入，随后释放慢流
+      await bulkTransfer
+      await bulkStream.done
+      expect(bulkReceived).toBe(bulkPayload.length)
+      expect(slowStream.sendCredit).toBe(0)
 
-    await slowStream.cancel()
-    await slowServerStream.done
-    await slowBlockedWrite
-    ctrl.close()
-  })
+      await slowStream.cancel()
+      await slowServerStream.done
+      await slowBlockedWrite
+      ctrl.close()
+    },
+  )
 })
 
 describe('Data Lane 选路优先级、bulk 节点优先、drain 切路与无 bulk 回落限速', () => {
@@ -827,7 +839,7 @@ describe('Data Lane 选路优先级、bulk 节点优先、drain 切路与无 bul
     }
   }
 
-  it('直连可用时优先走直连且不触碰官方中继', async () => {
+  unlessCore('直连可用时优先走直连且不触碰官方中继', async () => {
     const env = await setupRelayCluster({ hasBulkNodes: true, directReachable: true })
     const socketsBefore =
       env.relays.relay(BULK_1).sockets.length + env.relays.relay(FAST_STD).sockets.length
@@ -847,66 +859,69 @@ describe('Data Lane 选路优先级、bulk 节点优先、drain 切路与无 bul
     await stream.end()
   })
 
-  it('经官方中继时优先选择 bulk 节点，收到 drain 后存量流不中断且新流切往其他健康节点，无 bulk 时回落限速', async () => {
-    const env = await setupRelayCluster({ hasBulkNodes: true, directReachable: false })
+  unlessCore(
+    '经官方中继时优先选择 bulk 节点，收到 drain 后存量流不中断且新流切往其他健康节点，无 bulk 时回落限速',
+    async () => {
+      const env = await setupRelayCluster({ hasBulkNodes: true, directReachable: false })
 
-    // 1) 首条流优先走最快的 bulk 节点（bulk-1），即使常规节点 std 更低延迟（10ms vs 35ms）
-    const stream1 = await env.client.openDataStream(env.knownHost.id, {
-      kind: 'core',
-      service: 'forward',
-    })
-    const lane1 = env.client.dataLane(env.knownHost.id)!
-    expect(lane1.via).toMatchObject({ relay: BULK_1 })
-    expect(lane1.rateLimited).toBe(false)
+      // 1) 首条流优先走最快的 bulk 节点（bulk-1），即使常规节点 std 更低延迟（10ms vs 35ms）
+      const stream1 = await env.client.openDataStream(env.knownHost.id, {
+        kind: 'core',
+        service: 'forward',
+      })
+      const lane1 = env.client.dataLane(env.knownHost.id)!
+      expect(lane1.via).toMatchObject({ relay: BULK_1 })
+      expect(lane1.rateLimited).toBe(false)
 
-    // 2) 触发 bulk-1 排空（drain）：存量流 stream1 继续健康收发，但 activeLane 槽位已清空
-    env.relays.relay(BULK_1).drain()
-    await vi.waitFor(() => {
-      expect(lane1.draining).toBe(true)
-      expect(env.drainedUrls.has(BULK_1)).toBe(true)
-      expect(env.client.dataLane(env.knownHost.id)).toBeNull()
-    })
-    expect(lane1.closed).toBe(false)
+      // 2) 触发 bulk-1 排空（drain）：存量流 stream1 继续健康收发，但 activeLane 槽位已清空
+      env.relays.relay(BULK_1).drain()
+      await vi.waitFor(() => {
+        expect(lane1.draining).toBe(true)
+        expect(env.drainedUrls.has(BULK_1)).toBe(true)
+        expect(env.client.dataLane(env.knownHost.id)).toBeNull()
+      })
+      expect(lane1.closed).toBe(false)
 
-    // 3) 此时打开的新流立即绕开排空的 bulk-1，切往健康的 bulk-2（仍为非限速 bulk 节点）
-    const stream2 = await env.client.openDataStream(env.knownHost.id, {
-      kind: 'core',
-      service: 'forward',
-    })
-    const lane2 = env.client.dataLane(env.knownHost.id)!
-    expect(lane2).not.toBe(lane1)
-    expect(lane2.via).toMatchObject({ relay: BULK_2 })
-    expect(lane2.rateLimited).toBe(false)
+      // 3) 此时打开的新流立即绕开排空的 bulk-1，切往健康的 bulk-2（仍为非限速 bulk 节点）
+      const stream2 = await env.client.openDataStream(env.knownHost.id, {
+        kind: 'core',
+        service: 'forward',
+      })
+      const lane2 = env.client.dataLane(env.knownHost.id)!
+      expect(lane2).not.toBe(lane1)
+      expect(lane2.via).toMatchObject({ relay: BULK_2 })
+      expect(lane2.rateLimited).toBe(false)
 
-    // 验证旧通道上的存量流 stream1 仍能完整跑完，且结束后旧排空连接立即自动关闭释放槽位！
-    const echo1 = readStreamAll(stream1)
-    await stream1.write(new TextEncoder().encode('drain-safe-payload'))
-    await stream1.end()
-    expect(new TextDecoder().decode(await echo1)).toBe('drain-safe-payload')
-    await vi.waitFor(() => expect(lane1.closed).toBe(true))
+      // 验证旧通道上的存量流 stream1 仍能完整跑完，且结束后旧排空连接立即自动关闭释放槽位！
+      const echo1 = readStreamAll(stream1)
+      await stream1.write(new TextEncoder().encode('drain-safe-payload'))
+      await stream1.end()
+      expect(new TextDecoder().decode(await echo1)).toBe('drain-safe-payload')
+      await vi.waitFor(() => expect(lane1.closed).toBe(true))
 
-    // 4) 再触发 bulk-2 也排空：此时无健康 bulk 节点，新流回落至常规节点 std 并自动启用保守限速！
-    env.relays.relay(BULK_2).drain()
-    await vi.waitFor(() => expect(lane2.draining).toBe(true))
+      // 4) 再触发 bulk-2 也排空：此时无健康 bulk 节点，新流回落至常规节点 std 并自动启用保守限速！
+      env.relays.relay(BULK_2).drain()
+      await vi.waitFor(() => expect(lane2.draining).toBe(true))
 
-    const stream3 = await env.client.openDataStream(env.knownHost.id, {
-      kind: 'core',
-      service: 'forward',
-    })
-    const lane3 = env.client.dataLane(env.knownHost.id)!
-    expect(lane3.via).toMatchObject({ relay: FAST_STD })
-    expect(lane3.rateLimited).toBe(true)
+      const stream3 = await env.client.openDataStream(env.knownHost.id, {
+        kind: 'core',
+        service: 'forward',
+      })
+      const lane3 = env.client.dataLane(env.knownHost.id)!
+      expect(lane3.via).toMatchObject({ relay: FAST_STD })
+      expect(lane3.rateLimited).toBe(true)
 
-    const echo3 = readStreamAll(stream3)
-    await stream3.write(new TextEncoder().encode('fallback-rate-limited'))
-    await stream3.end()
-    expect(new TextDecoder().decode(await echo3)).toBe('fallback-rate-limited')
+      const echo3 = readStreamAll(stream3)
+      await stream3.write(new TextEncoder().encode('fallback-rate-limited'))
+      await stream3.end()
+      expect(new TextDecoder().decode(await echo3)).toBe('fallback-rate-limited')
 
-    await stream2.end()
-    await vi.waitFor(() => expect(lane2.closed).toBe(true))
-  })
+      await stream2.end()
+      await vi.waitFor(() => expect(lane2.closed).toBe(true))
+    },
+  )
 
-  it('无任何 bulk 节点时干净回落至常规官方节点并激活温和限速', async () => {
+  unlessCore('无任何 bulk 节点时干净回落至常规官方节点并激活温和限速', async () => {
     const env = await setupRelayCluster({ hasBulkNodes: false, directReachable: false })
     const stream = await env.client.openDataStream(env.knownHost.id, {
       kind: 'core',

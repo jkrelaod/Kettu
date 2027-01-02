@@ -1557,6 +1557,9 @@ const METHODS: Record<HostAdminMethod, true> = {
   'storage.clean': true,
 }
 
+/** All of them, for a host that is another program. */
+export const HOST_ADMIN_METHODS = Object.keys(METHODS) as HostAdminMethod[]
+
 export function isHostAdminMethod(method: string): method is HostAdminMethod {
   return Object.hasOwn(METHODS, method)
 }

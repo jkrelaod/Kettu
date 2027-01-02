@@ -120,6 +120,13 @@ func (r *Requests) SetOn(on bool) {
 	}
 }
 
+// Stop ends an open request, as when remote access does.
+func (r *Requests) Stop() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.end(r.request, Stopped, nil)
+}
+
 // On tells whether the host takes requests.
 func (r *Requests) On() bool {
 	r.mu.Lock()

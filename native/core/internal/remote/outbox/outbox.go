@@ -72,6 +72,11 @@ func New(options Options) *Outbox {
 // Send sends an event, or a message of the connection's own.
 func (o *Outbox) Send(text js.Value) error { return o.add(read(text)) }
 
+// Pass sends the answer to a request as another host wrote it, with the result that is in it, if any.
+func (o *Outbox) Pass(text, result js.Value, trace Trace) error {
+	return o.add(answerTo(text, result, trace))
+}
+
 // Answer sends what a request gave.
 func (o *Outbox) Answer(id int64, result js.Value, trace Trace) error {
 	if !result.Exists() {
@@ -201,13 +206,16 @@ func (o *Outbox) Run(ctx context.Context, c Channel, received int64) error {
 		o.move()
 	}()
 	for _, e := range again {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if err := o.write(c, e); err != nil {
 			return err
 		}
 	}
 	timer := time.NewTimer(0)
 	defer timer.Stop()
-	for {
+	for ctx.Err() == nil {
 		o.mu.Lock()
 		if o.closed {
 			o.mu.Unlock()
@@ -233,9 +241,9 @@ func (o *Outbox) Run(ctx context.Context, c Channel, received int64) error {
 		case <-o.ready:
 		case <-due:
 		case <-ctx.Done():
-			return ctx.Err()
 		}
 	}
+	return ctx.Err()
 }
 
 func (o *Outbox) write(c Channel, e *entry) error {

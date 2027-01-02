@@ -358,6 +358,7 @@ import type { ModeRank, WorkflowPermissionMode } from './permission-modes'
 import type { AgentProtocol } from './agent-protocol'
 export type { AgentProtocol } from './agent-protocol'
 import type { ArtifactShelf, ArtifactShelfPatch } from './artifact-shelf'
+import type { ArtifactServedContract } from './artifact-served'
 import type { BotGroup, BotGroupsState } from './bot-groups'
 import {
   EXTERNAL_BOT_METHODS,
@@ -2363,6 +2364,7 @@ export interface HostContract
     PluginContract,
     ArtifactEditsContract,
     ArtifactCommentsContract,
+    ArtifactServedContract,
     DiagramEmbedContract,
     GitDiffContract,
     GitDiscussionsContract,
@@ -5888,6 +5890,7 @@ export const HOST_METHODS = [
   'artifacts.read',
   'artifacts.file',
   'artifacts.content',
+  'artifacts.served',
   'artifacts.versions',
   'artifacts.changes',
   'artifacts.rename',

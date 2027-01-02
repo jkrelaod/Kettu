@@ -764,6 +764,7 @@ export const HOST_METHODS_CLOSED = {
     'artifacts.seen',
     'artifacts.position',
     'artifacts.keepPosition',
+    'artifacts.served',
     'artifacts.runtime',
     'browser.waiting',
     'browser.origin',
