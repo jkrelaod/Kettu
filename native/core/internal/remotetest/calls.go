@@ -137,7 +137,9 @@ func (h *host) call(request *pipe.Request) any {
 	case "devices.push":
 		return h.devices.Push(c.ID)
 	case "devices.setPush":
-		return h.devices.SetPush(c.ID, c.Value)
+		ok := h.devices.SetPush(c.ID, c.Value)
+		h.devices.Flush()
+		return ok
 	case "activity.list":
 		return append([]devices.Event{}, h.log.List(c.ID)...)
 

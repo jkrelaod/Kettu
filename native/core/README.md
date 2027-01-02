@@ -111,6 +111,8 @@ Add a test for what the terminals do to `src/terminal-host`, and one for the way
 | `devices`  | The paired devices, and when they were connected                              |
 | `outbox`   | What waits for a device: its order, its pace, and what it gets again          |
 | `uploads`  | What a device sends ahead of the request that names it                        |
+| `push`     | What a push says and how it is sealed, for Apple's service and for browsers   |
+| `notify`   | Who is told of what while they are away, and the cards on lock screens        |
 | `port`     | The way to the other hosts of this computer, over local sockets               |
 | `texts`    | What the users of the devices read, in the app's language                     |
 | `server`   | The connections: who may come in, their sessions, and who answers what        |
@@ -122,6 +124,8 @@ Add a test for what the terminals do to `src/terminal-host`, and one for the way
 Phones and browsers of every version connect to one host, so what goes over the wire may not change by a byte. `src/shared/remote/*-vectors.json` holds examples that were recorded from TypeScript. `protocol-vectors.test.ts` beside them checks TypeScript against them and the tests of each package check Go. Write down a new message there first, then make both read it.
 
 `src/remote-host/server.ts` and `internal/remote/server` are the same server twice until the TypeScript one goes, so a change of what a device may do or hears goes into both. `pnpm test:core` runs the tests of `RemoteServer` against this one (`src/remote-host/testing/server-core.ts` with `internal/remotetest`): the connections, the agent host's ports and all the questions to the app go through two pipes. Add a test to `src/remote-host/server.test.ts`; what depends on the clock goes to `server_test.go` here.
+
+`notifications.ts`, `notifier.ts` and the senders beside them are `internal/remote/push` and `internal/remote/notify` here. They decide what leaves this computer, so a change of who hears what goes into both, with a test in both.
 
 - A package that tells its owner of something does so without a lock of its own (`later`), so that the owner may ask it anything at once.
 - What depends on time or on the network is tested in a `synctest` bubble, with `reach/reachtest` as the network.

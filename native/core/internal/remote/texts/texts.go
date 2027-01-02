@@ -31,6 +31,18 @@ func (t *Texts) Say(key string, blanks ...any) string {
 	return fill(cmp.Or(t.said[key], t.english[key], key), blanks)
 }
 
+// Count is a text that goes with a number, its blank {{count}}. A language that words one of a thing in
+// its own way has two such texts, and Chinese only the other.
+func (t *Texts) Count(key string, count int64, blanks ...any) string {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	text := cmp.Or(t.said[key+"_other"], t.english[key+"_other"], key)
+	if one := t.said[key+"_one"]; count == 1 && one != "" {
+		text = one
+	}
+	return fill(text, append([]any{"count", count}, blanks...))
+}
+
 // Error is an error with a text as its message, and the same in English for the log.
 func (t *Texts) Error(code, key string, blanks ...any) *rpc.Error {
 	t.mu.RLock()
