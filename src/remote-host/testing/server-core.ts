@@ -31,7 +31,7 @@ import {
   type AcceptVia,
   type RemoteServerOptions,
 } from '../server'
-import { servicesOf, type ServiceInCore } from './transfer-core'
+import { servicesOf, type ServiceInCore } from './services-core'
 
 export * from '../server'
 
@@ -158,7 +158,10 @@ export class RemoteServer extends OwnRemoteServer {
     if (input === 0) connect()
     servers.set(this.name, this)
     this.services = servicesOf(options.dataLaneRouter)
-    for (const service of this.services.values()) service.ask = (op) => this.ask(op)
+    for (const service of this.services.values()) {
+      service.ask = (op, fields) => this.ask(op, { ...fields })
+      service.later = (op, fields) => this.later(op, { ...fields })
+    }
     const stored = options.devices as unknown as { removedByKey: Map<string, object> }
     const texts = (locale: 'en'): Record<string, string> =>
       Object.fromEntries(
@@ -385,6 +388,11 @@ export class RemoteServer extends OwnRemoteServer {
       read: () => {},
       write: (data: Uint8Array, _, done) => {
         this.tell('data', { end, data })
+        done()
+      },
+      // The program reads the end of the port and closes it too, as with a local socket.
+      final: (done) => {
+        this.tell('closed', { end })
         done()
       },
       destroy: (_, done) => {

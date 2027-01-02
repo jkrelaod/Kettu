@@ -10,6 +10,7 @@ import {
   type HostFileTransferServiceOptions,
 } from '../file-transfer'
 import { HostInboxService as OwnInboxService, type HostInboxServiceOptions } from '../inbox'
+import { note, ServiceInCore } from './services-core'
 
 export * from '../file-transfer'
 export * from '../inbox'
@@ -17,14 +18,13 @@ export * from '../inbox'
 type Options = Partial<HostInboxServiceOptions & HostFileTransferServiceOptions>
 
 /** One of the two, as the program works with it. */
-export class ServiceInCore {
-  /** Asks the program about it, once a server has it. */
-  ask: (<T>(op: string) => T) | null = null
+class FilesInCore extends ServiceInCore {
   private readonly questions = new Map<number, AbortController>()
 
-  constructor(private readonly options: Options) {}
+  constructor(private readonly options: Options) {
+    super()
+  }
 
-  /** What the program has to know of it from the start. */
   get facts(): object {
     return {
       asks: Boolean(this.options.requestConfirmation),
@@ -73,23 +73,12 @@ export class ServiceInCore {
   }
 }
 
-const services = new WeakMap<DataLaneRouter, Map<string, ServiceInCore>>()
-
-/** The services of a router that the program has too. */
-export function servicesOf(router: DataLaneRouter | undefined): Map<string, ServiceInCore> {
-  return (router && services.get(router)) ?? new Map<string, ServiceInCore>()
-}
-
-function note(router: DataLaneRouter, name: string, service: ServiceInCore): void {
-  services.set(router, servicesOf(router).set(name, service))
-}
-
 export class HostInboxService extends OwnInboxService {
-  private readonly core: ServiceInCore
+  private readonly core: FilesInCore
 
   constructor(options: HostInboxServiceOptions) {
     super(options)
-    this.core = new ServiceInCore(options)
+    this.core = new FilesInCore(options)
   }
 
   override register(router: DataLaneRouter): () => void {
@@ -107,11 +96,11 @@ export class HostInboxService extends OwnInboxService {
 }
 
 export class HostFileTransferService extends OwnFileTransferService {
-  private readonly core: ServiceInCore
+  private readonly core: FilesInCore
 
   constructor(options: HostFileTransferServiceOptions) {
     super(options)
-    this.core = new ServiceInCore(options)
+    this.core = new FilesInCore(options)
   }
 
   override register(router: DataLaneRouter): () => void {

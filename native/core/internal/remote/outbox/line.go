@@ -53,7 +53,7 @@ type line struct {
 	others int
 
 	waitingBytes, sentBytes, sentHigh int
-	// streamed counts the bytes of streams that wait or are not acknowledged.
+	// streamed counts the bytes of streams that are not written yet or, with acks, not acknowledged.
 	streamed int
 
 	written, acked int64
@@ -232,11 +232,7 @@ func (l *line) next(now time.Time) (e *entry, wait time.Duration) {
 		return nil, 0
 	}
 	if !l.acks {
-		e = l.take(0)
-		if e.text == nil {
-			l.streamed -= e.size
-		}
-		return e, 0
+		return l.take(0), 0
 	}
 	if l.others == 0 {
 		wait = max(0, l.lastPatches.Add(l.pace).Sub(now))

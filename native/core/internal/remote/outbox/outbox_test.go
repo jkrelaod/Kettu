@@ -208,7 +208,7 @@ func TestDropsPatchesForADeviceThatFellBehind(t *testing.T) {
 
 func TestHoldsStreamsBack(t *testing.T) {
 	// Without acknowledgements what was written makes room, and with them only what arrived does.
-	for acks, want := range map[bool][3]int{true: {3, 3, 5}, false: {3, 6, 6}} {
+	for acks, want := range map[bool][3]int{true: {3, 3, 5}, false: {3, 5, 5}} {
 		synctest.Test(t, func(t *testing.T) {
 			o, w := New(Options{Acks: acks}), &wireOf{held: make(chan bool)}
 			defer begin(t, o, w, 0)()

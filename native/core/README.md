@@ -112,6 +112,7 @@ Add a test for what the terminals do to `src/terminal-host`, and one for the way
 | `outbox`   | What waits for a device: its order, its pace, and what it gets again          |
 | `uploads`  | What a device sends ahead of the request that names it                        |
 | `transfer` | This computer's files for a device, archives of them, and what it sends       |
+| `forward`  | Connections of a device with servers on this computer, and which those may be |
 | `push`     | What a push says and how it is sealed, for Apple's service and for browsers   |
 | `notify`   | Who is told of what while they are away, and the cards on lock screens        |
 | `port`     | The way to the other hosts of this computer, over local sockets               |
@@ -130,8 +131,10 @@ Phones and browsers of every version connect to one host, so what goes over the 
 
 `inbox.ts` and `file-transfer.ts` are `internal/remote/transfer` here, as far as they serve a device; what asks another computer for files stays in TypeScript. They decide which files a device reads and where it writes, so a change of that goes into both as well. Their tests run against both with `pnpm test:core`.
 
+`forwards.ts` and `user-forwards.ts` are `internal/remote/forward` here, as far as they serve a device. They keep a device from all that the owner did not allow, so a change of what it may reach goes into both, with a test in both. A test that connects in place of the network leaves this one out, and `tunnels_test.go` has the same.
+
 - A package that tells its owner of something does so without a lock of its own (`later`), so that the owner may ask it anything at once.
 - What depends on time or on the network is tested in a `synctest` bubble, with `reach/reachtest` as the network.
 - A session is used by the goroutine that reads its connection, in its `turn`, and by those that read a port. Lock a side port before its session, and the session before the server.
 - What the agent host and the app write is passed on as it is. Only its type, its id and the fields named in the code are looked at, by JavaScript's rules: the last of two fields of one name counts.
-- Previews, forwarded ports, synced settings and remote desktop are not here yet, and the tests of those leave this server out.
+- Previews, synced settings and remote desktop are not here yet, and the tests of those leave this server out.

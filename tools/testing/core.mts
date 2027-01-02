@@ -2,7 +2,7 @@
 // TypeScript they were written for, so that both do the same: `pnpm test:core`. Each reader in
 // src/agent-host/usage/readers keeps its interface and hands its scans to the program, and so does
 // `FilesService` with its lists; each `ThreadStore` has the program keep the database and its search
-// index, and the tests of the database itself, of the remote host's server and of its services for files
+// index, and the tests of the database itself, of the remote host's server and of its services for files and ports
 // call the program in place of `ThreadDb`, `RemoteServer` and those services.
 
 import { dirname, resolve } from 'node:path'
@@ -26,6 +26,10 @@ export function coreInTests(): Plugin {
     [resolve('src/remote-host/server.ts'), at('src/remote-host/testing/server-core.ts')],
     [resolve('src/remote-host/inbox.ts'), at('src/remote-host/testing/transfer-core.ts')],
     [resolve('src/remote-host/file-transfer.ts'), at('src/remote-host/testing/transfer-core.ts')],
+    [
+      resolve('src/remote-host/user-forwards.ts'),
+      at('src/remote-host/testing/user-forwards-core.ts'),
+    ],
   ])
   return {
     name: 'kettu:test-core',

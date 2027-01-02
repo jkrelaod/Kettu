@@ -39,6 +39,7 @@ func (s *session) heard(got port.Message) {
 		s.mu.Lock()
 		s.titles.event(m.event)
 		s.mu.Unlock()
+		s.pages.Observe(m.event)
 		s.pass(m)
 	case m.isAnswer() && m.hasID:
 		if m.id < 0 {

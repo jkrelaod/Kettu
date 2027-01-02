@@ -80,16 +80,26 @@ func (s *session) handle(m message) {
 		if !s.uploads.Open(field("stream"), field("size")) {
 			s.close(protocol.Invalid)
 		}
+	case "forward.open":
+		stream, ok := s.uploads.Take(field("stream"))
+		if !ok {
+			s.close(protocol.Invalid)
+			return
+		}
+		s.pages.Open(stream, m.text)
 	case "stream.end", "stream.cancel":
-		stream, ok := field("stream").SafeInteger()
+		id, ok := field("stream").SafeInteger()
+		stream := uint32(id)
 		switch {
-		case !ok || stream < 0 || stream > math.MaxUint32:
+		case !ok || id < 0 || id > math.MaxUint32:
 		case m.kind == "stream.end":
-			s.uploads.End(uint32(stream))
-		case stream%2 == 1:
-			s.uploads.Cancel(uint32(stream))
-		default:
-			s.downloads.cancel(uint32(stream))
+			if !s.pages.CloseWrite(stream) {
+				s.uploads.End(stream)
+			}
+		case stream%2 == 0:
+			s.downloads.cancel(stream)
+		case !s.pages.Cancel(stream):
+			s.uploads.Cancel(stream)
 		}
 	}
 }

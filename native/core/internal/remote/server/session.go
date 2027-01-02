@@ -9,6 +9,7 @@ import (
 	"github.com/kettuai/kettu/native/core/internal/js"
 	"github.com/kettuai/kettu/native/core/internal/remote/channel"
 	"github.com/kettuai/kettu/native/core/internal/remote/devices"
+	"github.com/kettuai/kettu/native/core/internal/remote/forward"
 	"github.com/kettuai/kettu/native/core/internal/remote/outbox"
 	"github.com/kettuai/kettu/native/core/internal/remote/port"
 	"github.com/kettuai/kettu/native/core/internal/remote/protocol"
@@ -48,6 +49,8 @@ type session struct {
 	outbox    *outbox.Outbox
 	uploads   *uploads.Uploads
 	downloads downloads
+	// pages are the device's connections to servers of this computer that an agent opened for it.
+	pages *forward.Pages
 	// files and media are the places for what is read of this computer's files.
 	files, media slots
 	agent        *port.Port
@@ -115,6 +118,14 @@ func newSession(c *connection, device devices.Device, version int, agent *port.P
 		session.outbox.EndStream(stream, why)
 	})
 	session.downloads.most = mostOnTheWay(version)
+	session.pages = &forward.Pages{
+		Texts: s.Texts,
+		Send: func(ctx context.Context, stream uint32, data []byte) error {
+			return session.outbox.SendBytes(ctx, stream, data, session.downloads.most)
+		},
+		End: func(stream uint32, why *rpc.Error) { session.outbox.EndStream(stream, why) },
+		Log: s.Log,
+	}
 	session.terminals = newTerminals(session)
 	session.phones = newPhones(session, c.hello.Has(protocol.DeviceListFeature))
 	session.desktop = newDesktop(session)
@@ -278,7 +289,7 @@ func (s *session) moveTo(c *connection, received int64, keep bool) bool {
 	}
 	if previous != nil {
 		// What was half sent on the connection before is sent again on this one.
-		s.uploads.DropUnfinished()
+		s.dropStreams()
 	}
 	s.welcomed()
 	return true
@@ -351,8 +362,14 @@ func (s *session) left(c *connection) {
 		s.sync(false)
 		s.server.notInFront()
 	}
-	s.uploads.DropUnfinished()
+	s.dropStreams()
 	s.server.Changed()
+}
+
+// dropStreams gives up what the device was sending when its connection ended.
+func (s *session) dropStreams() {
+	s.uploads.DropUnfinished()
+	s.pages.Drop()
 }
 
 // close tells the device why, where it is connected, and ends the session. It returns once that is done.
@@ -403,6 +420,7 @@ func (s *session) end() {
 	s.mu.Unlock()
 	s.outbox.Close()
 	s.uploads.Close()
+	s.pages.Close()
 	s.closePorts()
 	for _, c := range []*connection{current, standby} {
 		if c != nil {
@@ -477,7 +495,7 @@ func (s *session) receive(c *connection, message channel.Message) {
 		return
 	}
 	if message.Text == nil {
-		if isCurrent {
+		if isCurrent && !s.pages.Bytes(message.Stream, message.Data) {
 			s.uploads.Bytes(message.Stream, message.Data)
 		}
 		return

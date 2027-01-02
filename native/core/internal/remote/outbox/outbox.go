@@ -259,6 +259,9 @@ func (o *Outbox) write(c Channel, e *entry) error {
 	first := !e.written && err == nil
 	e.written = e.written || first
 	if first && !o.options.Acks {
+		if e.text == nil {
+			o.line.streamed -= e.size
+		}
 		o.move()
 	}
 	o.mu.Unlock()

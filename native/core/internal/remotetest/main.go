@@ -18,6 +18,7 @@ import (
 	"github.com/kettuai/kettu/native/core/internal/js"
 	"github.com/kettuai/kettu/native/core/internal/pipe"
 	"github.com/kettuai/kettu/native/core/internal/remote/devices"
+	"github.com/kettuai/kettu/native/core/internal/remote/forward"
 	"github.com/kettuai/kettu/native/core/internal/remote/pairing"
 	"github.com/kettuai/kettu/native/core/internal/remote/port"
 	"github.com/kettuai/kettu/native/core/internal/remote/protocol"
@@ -60,6 +61,7 @@ type host struct {
 	codes   *pairing.Codes
 	asks    *pairing.Requests
 	inbox   *transfer.Service
+	tunnels *forward.Tunnels
 
 	mu    sync.Mutex
 	last  int64
@@ -78,7 +80,7 @@ type opening struct {
 	Has     map[string]bool   `json:"has"`
 	Asks    bool              `json:"asks"`
 	// Services are those a data lane has streams for.
-	Services map[string]service `json:"services"`
+	Services map[string]js.Value `json:"services"`
 	facts
 }
 
@@ -164,6 +166,15 @@ func open(out *pipe.Writer, request *pipe.Request) *host {
 	}
 	options.Services = map[string]func(*server.LaneRequest){}
 	for name, has := range o.Services {
+		if name == "forward" {
+			tunnels := h.forwards(has)
+			h.tunnels = tunnels
+			options.Services["core:forward"] = func(asked *server.LaneRequest) {
+				tunnels.Serve(asked.Incoming, asked.Device, string(asked.Via))
+			}
+			options.Services["core:ports"] = func(asked *server.LaneRequest) { tunnels.List(asked.Incoming) }
+			continue
+		}
 		files := h.files(name, has, words)
 		answer := files.Files
 		if name == "inbox" {

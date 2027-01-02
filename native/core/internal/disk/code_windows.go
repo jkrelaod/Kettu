@@ -36,6 +36,25 @@ var codes = map[syscall.Errno]string{
 	windows.ERROR_GEN_FAILURE:             "EIO",
 	windows.ERROR_CLOUD_FILE_NOT_IN_SYNC:  "EIO",
 	windows.ERROR_CLOUD_FILE_UNSUCCESSFUL: "EIO",
+
+	windows.WSAECONNREFUSED:           "ECONNREFUSED",
+	windows.ERROR_CONNECTION_REFUSED:  "ECONNREFUSED",
+	windows.WSAECONNRESET:             "ECONNRESET",
+	windows.ERROR_NETNAME_DELETED:     "ECONNRESET",
+	windows.WSAECONNABORTED:           "ECONNABORTED",
+	windows.ERROR_CONNECTION_ABORTED:  "ECONNABORTED",
+	windows.WSAETIMEDOUT:              "ETIMEDOUT",
+	windows.ERROR_SEM_TIMEOUT:         "ETIMEDOUT",
+	windows.WSAENETUNREACH:            "ENETUNREACH",
+	windows.ERROR_NETWORK_UNREACHABLE: "ENETUNREACH",
+	windows.WSAEHOSTUNREACH:           "EHOSTUNREACH",
+	windows.ERROR_HOST_UNREACHABLE:    "EHOSTUNREACH",
+	windows.WSAEADDRNOTAVAIL:          "EADDRNOTAVAIL",
+	windows.WSAEADDRINUSE:             "EADDRINUSE",
+	windows.WSAEACCES:                 "EACCES",
+	windows.WSAESHUTDOWN:              "EPIPE",
+	windows.ERROR_BROKEN_PIPE:         "EPIPE",
+	windows.ERROR_NO_DATA:             "EPIPE",
 }
 
 func codeOf(errno syscall.Errno) string {

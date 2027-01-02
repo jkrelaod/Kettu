@@ -8,6 +8,7 @@ import (
 	"github.com/kettuai/kettu/native/core/internal/js"
 	"github.com/kettuai/kettu/native/core/internal/pipe"
 	"github.com/kettuai/kettu/native/core/internal/remote/devices"
+	"github.com/kettuai/kettu/native/core/internal/remote/forward"
 	"github.com/kettuai/kettu/native/core/internal/remote/pairing"
 	"github.com/kettuai/kettu/native/core/internal/remote/protocol"
 	"github.com/kettuai/kettu/native/core/internal/remote/relay"
@@ -169,6 +170,21 @@ func (h *host) call(request *pipe.Request) any {
 		return h.inbox.Active()
 	case "inbox.recent":
 		return append([]transfer.Received{}, h.inbox.Recent()...)
+
+	case "forward.open":
+		return h.tunnels.Open()
+	case "forward.ports":
+		ports, err := h.tunnels.Ports(ctx)
+		check(err)
+		return append([]forward.Port{}, ports...)
+	case "forward.drop":
+		h.tunnels.Drop(c.Reason)
+	case "forward.dropDevice":
+		h.tunnels.DropDevice(c.ID, c.Reason)
+	case "forward.dropNearby":
+		h.tunnels.DropNearby(c.Reason)
+	case "forward.close":
+		h.tunnels.Close(c.Reason)
 	default:
 		panic("no such call: " + request.Op)
 	}

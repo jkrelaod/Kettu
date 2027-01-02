@@ -44,6 +44,7 @@ const result = spawnSync(
     'src/remote-host/response-stream.test.ts',
     'src/remote-host/server.test.ts',
     'src/remote-host/terminal-order.test.ts',
+    'src/remote-host/user-forwards.test.ts',
     ...process.argv.slice(2),
   ],
   {
