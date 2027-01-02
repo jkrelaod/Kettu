@@ -86,7 +86,6 @@ export interface UtilityHostRuntime {
       serviceName: string
       stdio: 'pipe'
       env: NodeJS.ProcessEnv
-      execArgv?: string[]
     },
   ): UtilityProcess
   windowIdOf(webContents: WebContents): number
@@ -100,10 +99,10 @@ export interface HostProcess {
   label: string
   modulePath: string
   serviceName: string
-  /** Optional Node/V8 arguments passed to `utilityProcess.fork` (e.g. heap ceiling). */
-  execArgv?: string[]
   /** Optional extra environment variables merged into the forked process environment. */
   env?: Record<string, string | undefined>
+  /** Starts another program in place of the module; null for the module after all. */
+  program?(): UtilityProcess | null
 }
 
 export interface UtilityHostConfig<
@@ -194,13 +193,14 @@ export const SILENT_AFTER_MS = 30_000
 const HISTORY_LIMIT = 100
 
 export function forkHost(host: HostProcess, runtime: UtilityHostRuntime): UtilityProcess {
+  const program = host.program?.()
+  if (program) return program
   const env: NodeJS.ProcessEnv = { ...process.env, ...host.env, ...logEnvironment() }
   delete env[INSPECT_ENV]
   return runtime.fork(host.modulePath, [], {
     serviceName: host.serviceName,
     stdio: 'pipe',
     env: { ...env, ...runtime.inspectEnv() },
-    ...(host.execArgv?.length ? { execArgv: host.execArgv } : {}),
   })
 }
 

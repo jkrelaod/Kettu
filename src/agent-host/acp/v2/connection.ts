@@ -181,6 +181,7 @@ import {
 import { runWithCursorWorkspaceTrust } from '../cursor-trust'
 import { resolveCrowMcpSessionError } from '../crow-mcp'
 import { nameDevinModels } from '../devin-models'
+import { normalizeQoderConfig } from '../qoder-config'
 import { forkPointMeta, forksAtMessage } from '../fork-point'
 import { removeUnpromptedOmpSession } from '../../omp/hidden-session'
 import { initModelConfig } from '../init-models'
@@ -1068,7 +1069,7 @@ export class AcpV2Connection implements AgentConnection {
     sid?: string,
     opts?: SessionOptions,
   ): ConfigOption[] {
-    const mapped = mapV2Config(options)
+    const mapped = normalizeQoderConfig(mapV2Config(options), this.hooks.agentId)
     if (this.cursor) return normalizeCursorConfig(mapped, this.cursorBooleanSelects)
     if (this.agy) return sanitizeAgyModelChoices(mapped)
     if (this.devin) return nameDevinModels(mapped, this.devinEfforts)

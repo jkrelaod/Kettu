@@ -8,6 +8,7 @@ import type { ModelProvider } from '@shared/providers'
 import type { AgentId } from '@shared/thread'
 import { configBackupsLedgerFile, SealedConfigBackups } from '../config-backup'
 import { AgentRequestError } from '../connection'
+import { canReuseProviderForMerge } from './backup'
 import { ProviderLibrary } from './library'
 import { AgentProviderManager } from './manager'
 import {
@@ -2652,6 +2653,46 @@ describe('AgentProviderManager 纯静态直连与 OpenCode 进程注入', () => 
       }),
     ).rejects.toThrow(/cannot exceed 500 models/i)
     expect(droidCfg.bindings.some((b) => b.providerId === cappedProvider.id)).toBe(false)
+
+    // 4. `canReuseProviderForMerge` and `library.mergeModels` refuse `kind === 'plugin'` providers.
+    const pluginProvider = await library.create({
+      name: 'Plugin Owned',
+      endpoints: { chat: 'https://plugin-owned.example.com/v1' },
+      authKind: 'bearer',
+      apiKey: 'sk-plugin-owned-1234',
+      models: [
+        {
+          id: 'plugin-m1',
+          name: 'Plugin M1',
+          source: 'custom',
+          enabled: true,
+          contextWindow: null,
+          price: null,
+        },
+      ],
+    })
+    const entriesMap = (library as unknown as { entries: Map<string, { kind: string }> }).entries
+    entriesMap.get(pluginProvider.id)!.kind = 'plugin'
+    const pluginView = library.get(pluginProvider.id)!
+    expect(
+      canReuseProviderForMerge(pluginView, {
+        protocol: 'chat',
+        baseUrl: 'https://plugin-owned.example.com/v1',
+        authKind: 'bearer',
+      }),
+    ).toBe(false)
+    await expect(
+      library.mergeModels(pluginProvider.id, [
+        {
+          id: 'injected-m',
+          name: 'Injected',
+          source: 'custom',
+          enabled: true,
+          contextWindow: null,
+          price: null,
+        },
+      ]),
+    ).rejects.toThrow(/plugin provider/i)
 
     manager.dispose()
     library.stop()

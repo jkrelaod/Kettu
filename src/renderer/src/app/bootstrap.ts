@@ -25,6 +25,7 @@ import {
   holdOwnSession,
   leaveSessionsElsewhere,
 } from '@renderer/app/session-window'
+import { followTabWindows, holdOwnTab, showOwnTab } from '@renderer/app/tab-window'
 import { restoreDraftAttachments } from '@renderer/features/session/composer/attachments'
 import { allPanes, focusedPane, MAX_PANES, readLayout } from '@renderer/features/split/layout'
 import { pluginForgotMemory } from '@renderer/features/marketplace/plugin-forgot-memory'
@@ -77,6 +78,8 @@ import { initConfigSync } from '@renderer/stores/config-sync'
 import { loadAgentOptions, receiveAgentOptions } from '@renderer/stores/agent-options'
 import { initDevices } from '@renderer/stores/devices'
 import { initBrowser } from '@renderer/stores/browser'
+import { initTabBrowser } from '@renderer/stores/tab-session'
+import { useTabWindows } from '@renderer/stores/tab-windows'
 import { clearPlaceOutlineCache } from '@renderer/features/artifacts/place-outline'
 import { saveBackSyncStopped } from '@renderer/features/artifacts/save-back'
 import { clearArtifactThumbnailsCache } from '@renderer/features/artifacts/thumbnails'
@@ -251,7 +254,7 @@ import {
   useSessionsStore,
 } from '@renderer/stores/sessions'
 import { closeOwnWindow } from '@renderer/stores/session-windows'
-import { ownSession } from '@renderer/lib/window-role'
+import { isMainWindow, ownSession, ownTab } from '@renderer/lib/window-role'
 import { initSettings, useSettingsStore } from '@renderer/stores/settings'
 import {
   agentProvidersHostOpened,
@@ -851,6 +854,7 @@ function launchShowsBot(): boolean {
   }
   const own = ownSession()
   if (own) return isChat(own.sessionId)
+  if (ownTab()) return false
   if (!restoresLastSession()) return false
   const layout = readLayout(savedLayout)
   const panes = layout ? allPanes(layout) : []
@@ -872,6 +876,7 @@ async function hydrateSavedLaunchSessions(): Promise<void> {
     await hydrateSessionSummary(own.sessionId, null, { includeFamily: true })
     return
   }
+  if (ownTab()) return
   if (!useSettingsStore.getState().settings.general.restoreLastSession) return
   if (!hostSupportsArchivedLazy(null)) return
   const { byId } = useSessionsStore.getState()
@@ -903,6 +908,7 @@ async function hydrateSavedLaunchSessions(): Promise<void> {
  */
 function finishLaunch(): void {
   launched = true
+  if (ownTab()) return showOwnTab()
   if (hasPendingSessions()) return
   const own = ownSession()
   if (own) return showOwnSession(own)
@@ -991,8 +997,16 @@ function unreadByItself(summary: SessionSummary | undefined): boolean {
   return summary?.attention === 'unread' && !summary.manualUnread
 }
 
+/** The side chat this window has to itself, or null in every other window. */
+function ownSide(): string | null {
+  const { own } = useTabWindows.getState()
+  return own?.kind === 'side' ? own.id : null
+}
+
 function visibleFrontSessionIds(): string[] {
   if (windowHidden) return []
+  const side = ownSide()
+  if (side !== null) return [side]
   const state = useViewStore.getState()
   const activeBotId = shownBotId(state)
   const botsState = useBotsStore.getState()
@@ -1047,6 +1061,10 @@ function noteOpened(): string[] {
  * folded panes included.
  */
 function showFront(again = false): void {
+  const tab = ownTab()
+  const side = ownSide()
+  // The window of any other tab shows no session, and leaves that to the windows that do.
+  if (tab && side === null) return
   const state = useViewStore.getState()
   const activeBotId = windowHidden ? null : shownBotId(state)
   const botsState = useBotsStore.getState()
@@ -1063,15 +1081,13 @@ function showFront(again = false): void {
   ) {
     learnSessionHosts(botHome, [botMainSessionId])
   }
-  const layoutShown = shownLayoutSessions(state)
-  const sessionIds = windowHidden
-    ? []
-    : withSides(
-        botMainSessionId && !layoutShown.includes(botMainSessionId)
-          ? [...layoutShown, botMainSessionId]
-          : layoutShown,
-      )
-  const layoutIds = state.main.kind === 'launch' ? [] : layoutSessions(state.layout)
+  const sessionIds = visibleFrontSessionIds()
+  const layoutIds =
+    side !== null
+      ? [side, ...(tab?.sessionId ? [tab.sessionId] : [])]
+      : state.main.kind === 'launch'
+        ? []
+        : layoutSessions(state.layout)
   keepWatched([
     ...layoutIds,
     ...(botMainSessionId && !layoutIds.includes(botMainSessionId) ? [botMainSessionId] : []),
@@ -1151,11 +1167,12 @@ let wasDisconnected = false
  * failed to load.
  */
 export function bootstrap(): Promise<unknown> {
-  const own = ownSession()
-  if (own) {
-    holdOwnSession(own.sessionId)
-    document.documentElement.dataset.ownWindow = ''
-  }
+  const session = ownSession()
+  const tab = ownTab()
+  const own = !isMainWindow()
+  if (session) holdOwnSession(session.sessionId)
+  if (tab) holdOwnTab(tab)
+  if (own) document.documentElement.dataset.ownWindow = ''
   recoveredFromPageCrash = consumePageRecoveryHash(window.location, window.history)
   if (recoveredFromPageCrash) clearLayoutForPageRecovery()
   document.documentElement.dataset.platform = platform
@@ -1242,6 +1259,9 @@ export function bootstrap(): Promise<unknown> {
   useViewStore.subscribe(() => showFront())
   useSidesStore.subscribe((state, prev) => {
     if (state.bySession !== prev.bySession) showFront()
+  })
+  useTabWindows.subscribe((state, prev) => {
+    if (state.own !== prev.own) showFront()
   })
   useSessionsStore.subscribe((state, prev) => {
     if (windowHidden) return
@@ -1434,7 +1454,8 @@ export function bootstrap(): Promise<unknown> {
     })
   }
   if (!isWeb) {
-    initBrowser()
+    if (tab) initTabBrowser(tab)
+    else initBrowser()
     initDevices()
     void initAccount()
     void initRemoteDataServices()
@@ -1482,7 +1503,7 @@ export function bootstrap(): Promise<unknown> {
     beside: beside.all,
     inbox: loadInboxAtLaunch(),
   })
-  const sessionWindows = followSessionWindows()
+  const ownWindows = Promise.all([followSessionWindows(), followTabWindows()])
   void loadAgents()
   void loadGitTools()
   void loadAutoFixSnapshot(null)
@@ -1491,7 +1512,7 @@ export function bootstrap(): Promise<unknown> {
   // Leaving the launch view waits for the projects and sessions, only for a moment for the lists
   // beside them, and not for the agents or git tools, whose detection and `gh auth status` can take
   // seconds.
-  void Promise.allSettled([settingsReady, lists, sessionWindows]).then(() =>
+  void Promise.allSettled([settingsReady, lists, ownWindows]).then(() =>
     hydrateSavedLaunchSessions()
       .finally(() => (launchShowsBot() ? beside.bots : listsShow))
       .finally(() => {

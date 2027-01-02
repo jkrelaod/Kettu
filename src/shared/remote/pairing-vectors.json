@@ -1,0 +1,481 @@
+{
+  "comment": "What a pairing link carries after the #, for the key and the secret here. code: what a payload is written as; read: what a code is read as, which fills in the version and lists a relay of the owner in both places. verification: the six digits both screens show for a handshake hash. short: a short code as typed, and as it is asked for.",
+  "hostKey": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "secret": "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e0",
+  "codes": [
+    {
+      "name": "addresses alone",
+      "payload": {
+        "addresses": [
+          {
+            "host": "192.168.1.8",
+            "port": 47821
+          },
+          {
+            "host": "fd3c:9a1e:5b20::8",
+            "port": 47821
+          },
+          {
+            "host": "frp.example.com",
+            "port": 65535
+          }
+        ]
+      },
+      "code": "AQABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eALMTkyLjE2OC4xLji6zRFmZDNjOjlhMWU6NWIyMDo6OLrND2ZycC5leGFtcGxlLmNvbf__",
+      "read": {
+        "version": 1,
+        "hostKey": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "secret": "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e0",
+        "addresses": [
+          {
+            "host": "192.168.1.8",
+            "port": 47821
+          },
+          {
+            "host": "fd3c:9a1e:5b20::8",
+            "port": 47821
+          },
+          {
+            "host": "frp.example.com",
+            "port": 65535
+          }
+        ]
+      }
+    },
+    {
+      "name": "nothing but the key and the secret",
+      "payload": {
+        "addresses": []
+      },
+      "code": "AQABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eA",
+      "read": {
+        "version": 1,
+        "hostKey": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "secret": "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e0",
+        "addresses": []
+      }
+    },
+    {
+      "name": "the relay",
+      "payload": {
+        "addresses": [
+          {
+            "host": "192.168.1.8",
+            "port": 47821
+          },
+          {
+            "host": "fd3c:9a1e:5b20::8",
+            "port": 47821
+          },
+          {
+            "host": "frp.example.com",
+            "port": 65535
+          }
+        ],
+        "relay": {
+          "id": "eh7ddx5bksrgcytl7bkai36se4",
+          "urls": ["https://relay.kettu.sh", "https://hk.relay.kettu.sh"]
+        }
+      },
+      "code": "AgABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eAh_jHfoVSiYWJr-FQEb9InAhZodHRwczovL3JlbGF5LmtldHR1LnNoGWh0dHBzOi8vaGsucmVsYXkua2V0dHUuc2gLMTkyLjE2OC4xLji6zRFmZDNjOjlhMWU6NWIyMDo6OLrND2ZycC5leGFtcGxlLmNvbf__",
+      "read": {
+        "version": 2,
+        "hostKey": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "secret": "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e0",
+        "addresses": [
+          {
+            "host": "192.168.1.8",
+            "port": 47821
+          },
+          {
+            "host": "fd3c:9a1e:5b20::8",
+            "port": 47821
+          },
+          {
+            "host": "frp.example.com",
+            "port": 65535
+          }
+        ],
+        "relay": {
+          "id": "eh7ddx5bksrgcytl7bkai36se4",
+          "urls": ["https://relay.kettu.sh", "https://hk.relay.kettu.sh"]
+        }
+      }
+    },
+    {
+      "name": "a pinned relay",
+      "payload": {
+        "addresses": [
+          {
+            "host": "192.168.1.8",
+            "port": 47821
+          },
+          {
+            "host": "fd3c:9a1e:5b20::8",
+            "port": 47821
+          },
+          {
+            "host": "frp.example.com",
+            "port": 65535
+          }
+        ],
+        "relay": {
+          "id": "eh7ddx5bksrgcytl7bkai36se4",
+          "urls": ["https://203.0.113.7:7443"],
+          "pin": "AAcOFRwjKjE4P0ZNVFtiaXB3foWMk5qhqK-2vcTL0tk"
+        }
+      },
+      "code": "AwABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eAh_jHfoVSiYWJr-FQEb9InARhodHRwczovLzIwMy4wLjExMy43Ojc0NDMABw4VHCMqMTg_Rk1UW2JpcHd-hYyTmqGor7a9xMvS2QsxOTIuMTY4LjEuOLrNEWZkM2M6OWExZTo1YjIwOjo4us0PZnJwLmV4YW1wbGUuY29t__8",
+      "read": {
+        "version": 3,
+        "hostKey": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "secret": "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e0",
+        "addresses": [
+          {
+            "host": "192.168.1.8",
+            "port": 47821
+          },
+          {
+            "host": "fd3c:9a1e:5b20::8",
+            "port": 47821
+          },
+          {
+            "host": "frp.example.com",
+            "port": 65535
+          }
+        ],
+        "relay": {
+          "id": "eh7ddx5bksrgcytl7bkai36se4",
+          "urls": ["https://203.0.113.7:7443"],
+          "pin": "AAcOFRwjKjE4P0ZNVFtiaXB3foWMk5qhqK-2vcTL0tk"
+        }
+      }
+    },
+    {
+      "name": "a relay of the owner beside the relay",
+      "payload": {
+        "addresses": [
+          {
+            "host": "192.168.1.8",
+            "port": 47821
+          },
+          {
+            "host": "fd3c:9a1e:5b20::8",
+            "port": 47821
+          },
+          {
+            "host": "frp.example.com",
+            "port": 65535
+          }
+        ],
+        "relay": {
+          "id": "eh7ddx5bksrgcytl7bkai36se4",
+          "urls": ["https://relay.kettu.sh"],
+          "own": {
+            "url": "https://203.0.113.7:7443",
+            "pin": "AAcOFRwjKjE4P0ZNVFtiaXB3foWMk5qhqK-2vcTL0tk"
+          }
+        }
+      },
+      "code": "BAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eAh_jHfoVSiYWJr-FQEb9InARZodHRwczovL3JlbGF5LmtldHR1LnNoGGh0dHBzOi8vMjAzLjAuMTEzLjc6NzQ0MwEABw4VHCMqMTg_Rk1UW2JpcHd-hYyTmqGor7a9xMvS2QsxOTIuMTY4LjEuOLrNEWZkM2M6OWExZTo1YjIwOjo4us0PZnJwLmV4YW1wbGUuY29t__8",
+      "read": {
+        "version": 4,
+        "hostKey": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "secret": "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e0",
+        "addresses": [
+          {
+            "host": "192.168.1.8",
+            "port": 47821
+          },
+          {
+            "host": "fd3c:9a1e:5b20::8",
+            "port": 47821
+          },
+          {
+            "host": "frp.example.com",
+            "port": 65535
+          }
+        ],
+        "relay": {
+          "id": "eh7ddx5bksrgcytl7bkai36se4",
+          "urls": ["https://relay.kettu.sh"],
+          "own": {
+            "url": "https://203.0.113.7:7443",
+            "pin": "AAcOFRwjKjE4P0ZNVFtiaXB3foWMk5qhqK-2vcTL0tk"
+          }
+        }
+      }
+    },
+    {
+      "name": "a relay of the owner alone, without a pin",
+      "payload": {
+        "addresses": [
+          {
+            "host": "192.168.1.8",
+            "port": 47821
+          },
+          {
+            "host": "fd3c:9a1e:5b20::8",
+            "port": 47821
+          },
+          {
+            "host": "frp.example.com",
+            "port": 65535
+          }
+        ],
+        "relay": {
+          "id": "eh7ddx5bksrgcytl7bkai36se4",
+          "urls": [],
+          "own": {
+            "url": "https://relay.example.com"
+          }
+        }
+      },
+      "code": "BAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eAh_jHfoVSiYWJr-FQEb9InABlodHRwczovL3JlbGF5LmV4YW1wbGUuY29tAAsxOTIuMTY4LjEuOLrNEWZkM2M6OWExZTo1YjIwOjo4us0PZnJwLmV4YW1wbGUuY29t__8",
+      "read": {
+        "version": 4,
+        "hostKey": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "secret": "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e0",
+        "addresses": [
+          {
+            "host": "192.168.1.8",
+            "port": 47821
+          },
+          {
+            "host": "fd3c:9a1e:5b20::8",
+            "port": 47821
+          },
+          {
+            "host": "frp.example.com",
+            "port": 65535
+          }
+        ],
+        "relay": {
+          "id": "eh7ddx5bksrgcytl7bkai36se4",
+          "urls": [],
+          "own": {
+            "url": "https://relay.example.com"
+          }
+        }
+      }
+    },
+    {
+      "name": "several relays of the owner, with an order",
+      "payload": {
+        "addresses": [
+          {
+            "host": "192.168.1.8",
+            "port": 47821
+          },
+          {
+            "host": "fd3c:9a1e:5b20::8",
+            "port": 47821
+          },
+          {
+            "host": "frp.example.com",
+            "port": 65535
+          }
+        ],
+        "relay": {
+          "id": "eh7ddx5bksrgcytl7bkai36se4",
+          "urls": ["https://relay.kettu.sh"],
+          "owns": [
+            {
+              "url": "https://203.0.113.7:7443",
+              "pin": "AAcOFRwjKjE4P0ZNVFtiaXB3foWMk5qhqK-2vcTL0tk"
+            },
+            {
+              "url": "https://relay.example.com"
+            }
+          ],
+          "groups": ["official", "community"],
+          "policy": {
+            "mode": "priority",
+            "order": [
+              "official",
+              "own:https://203.0.113.7:7443",
+              "community",
+              "own:https://relay.example.com"
+            ]
+          }
+        }
+      },
+      "code": "BQABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eAh_jHfoVSiYWJr-FQEb9InBwEWaHR0cHM6Ly9yZWxheS5rZXR0dS5zaAIYaHR0cHM6Ly8yMDMuMC4xMTMuNzo3NDQzAQAHDhUcIyoxOD9GTVRbYmlwd36FjJOaoaivtr3Ey9LZGWh0dHBzOi8vcmVsYXkuZXhhbXBsZS5jb20ABAAQARELMTkyLjE2OC4xLji6zRFmZDNjOjlhMWU6NWIyMDo6OLrND2ZycC5leGFtcGxlLmNvbf__",
+      "read": {
+        "version": 5,
+        "hostKey": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "secret": "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e0",
+        "addresses": [
+          {
+            "host": "192.168.1.8",
+            "port": 47821
+          },
+          {
+            "host": "fd3c:9a1e:5b20::8",
+            "port": 47821
+          },
+          {
+            "host": "frp.example.com",
+            "port": 65535
+          }
+        ],
+        "relay": {
+          "id": "eh7ddx5bksrgcytl7bkai36se4",
+          "urls": ["https://relay.kettu.sh"],
+          "own": {
+            "url": "https://203.0.113.7:7443",
+            "pin": "AAcOFRwjKjE4P0ZNVFtiaXB3foWMk5qhqK-2vcTL0tk"
+          },
+          "owns": [
+            {
+              "url": "https://203.0.113.7:7443",
+              "pin": "AAcOFRwjKjE4P0ZNVFtiaXB3foWMk5qhqK-2vcTL0tk"
+            },
+            {
+              "url": "https://relay.example.com"
+            }
+          ],
+          "groups": ["official", "community"],
+          "policy": {
+            "mode": "priority",
+            "order": [
+              "official",
+              "own:https://203.0.113.7:7443",
+              "community",
+              "own:https://relay.example.com"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "the relay with an order of its own",
+      "payload": {
+        "addresses": [],
+        "relay": {
+          "id": "eh7ddx5bksrgcytl7bkai36se4",
+          "urls": ["https://relay.kettu.sh"],
+          "groups": ["community"],
+          "policy": {
+            "mode": "auto",
+            "order": []
+          }
+        }
+      },
+      "code": "BQABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eAh_jHfoVSiYWJr-FQEb9InBAEWaHR0cHM6Ly9yZWxheS5rZXR0dS5zaAAA",
+      "read": {
+        "version": 5,
+        "hostKey": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "secret": "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e0",
+        "addresses": [],
+        "relay": {
+          "id": "eh7ddx5bksrgcytl7bkai36se4",
+          "urls": ["https://relay.kettu.sh"],
+          "groups": ["community"],
+          "policy": {
+            "mode": "auto",
+            "order": []
+          }
+        }
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "not base64url",
+      "code": "a+b/"
+    },
+    {
+      "name": "a length no base64 has",
+      "code": "AQABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eAAA"
+    },
+    {
+      "name": "no whole header",
+      "code": "AQABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4Q"
+    },
+    {
+      "name": "version 0",
+      "code": "AAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eALMTkyLjE2OC4xLji6zRFmZDNjOjlhMWU6NWIyMDo6OLrND2ZycC5leGFtcGxlLmNvbf__"
+    },
+    {
+      "name": "version 6",
+      "code": "BgABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eALMTkyLjE2OC4xLji6zRFmZDNjOjlhMWU6NWIyMDo6OLrND2ZycC5leGFtcGxlLmNvbf__"
+    },
+    {
+      "name": "an address cut short",
+      "code": "AQABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eALMTkyLjE2OC4xLji6zRFmZDNjOjlhMWU6NWIyMDo6OLrND2ZycC5leGFtcGxlLmNvbf8"
+    },
+    {
+      "name": "an empty address",
+      "code": "AQABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eAAMTkyLjE2OC4xLji6zRFmZDNjOjlhMWU6NWIyMDo6OLrND2ZycC5leGFtcGxlLmNvbf__"
+    },
+    {
+      "name": "an address of other characters",
+      "code": "AQABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eALLzkyLjE2OC4xLji6zRFmZDNjOjlhMWU6NWIyMDo6OLrND2ZycC5leGFtcGxlLmNvbf__"
+    },
+    {
+      "name": "five relays",
+      "code": "AgABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eAh_jHfoVSiYWJr-FQEb9InBRZodHRwczovL3JlbGF5LmtldHR1LnNoGWh0dHBzOi8vaGsucmVsYXkua2V0dHUuc2gLMTkyLjE2OC4xLji6zRFmZDNjOjlhMWU6NWIyMDo6OLrND2ZycC5leGFtcGxlLmNvbf__"
+    },
+    {
+      "name": "a relay that is no origin",
+      "code": "AgABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eAh_jHfoVSiYWJr-FQEb9InAhZmdHRwczovL3JlbGF5LmtldHR1LnNoGWh0dHBzOi8vaGsucmVsYXkua2V0dHUuc2gLMTkyLjE2OC4xLji6zRFmZDNjOjlhMWU6NWIyMDo6OLrND2ZycC5leGFtcGxlLmNvbf__"
+    },
+    {
+      "name": "unknown flags",
+      "code": "BQABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eAh_jHfoVSiYWJr-FQEb9InDwEWaHR0cHM6Ly9yZWxheS5rZXR0dS5zaAIYaHR0cHM6Ly8yMDMuMC4xMTMuNzo3NDQzAQAHDhUcIyoxOD9GTVRbYmlwd36FjJOaoaivtr3Ey9LZGWh0dHBzOi8vcmVsYXkuZXhhbXBsZS5jb20ABAAQARELMTkyLjE2OC4xLji6zRFmZDNjOjlhMWU6NWIyMDo6OLrND2ZycC5leGFtcGxlLmNvbf__"
+    },
+    {
+      "name": "a relay without its pin",
+      "code": "AwABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eAh_jHfoVSiYWJr-FQEb9InAhZodHRwczovL3JlbGF5LmtldHR1LnNoGWh0dHBzOi8vaGsucmVsYXkua2V0dHUuc2gLMTkyLjE2OC4xLji6zRFmZDNjOjlhMWU6NWIyMDo6OLrND2ZycC5leGFtcGxlLmNvbf__"
+    }
+  ],
+  "verification": [
+    {
+      "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "code": "497576"
+    },
+    {
+      "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+      "code": "275808"
+    },
+    {
+      "hash": "0707070707070707070707070707070707070707070707070707070707070707",
+      "code": "051500"
+    },
+    {
+      "hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "code": "782097"
+    }
+  ],
+  "short": [
+    {
+      "typed": "K7M9-P4X2",
+      "code": "K7M9-P4X2"
+    },
+    {
+      "typed": "k7m9p4x2",
+      "code": "K7M9-P4X2"
+    },
+    {
+      "typed": " K7M9 – P4X2 ",
+      "code": "K7M9-P4X2"
+    },
+    {
+      "typed": "K7M9-P4X",
+      "code": null
+    },
+    {
+      "typed": "K7M9-P4XO",
+      "code": null
+    },
+    {
+      "typed": "K7M9-P4X1",
+      "code": null
+    },
+    {
+      "typed": "",
+      "code": null
+    }
+  ]
+}

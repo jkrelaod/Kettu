@@ -214,7 +214,9 @@ export function equivalentCustomHeaders(
 
 /** True when `existing` serves `discovered.protocol` at the same endpoint, `authKind`, and headers. */
 export function canReuseProviderForMerge(
-  existing: Pick<ModelProvider, 'endpoints' | 'authKind' | 'headers'>,
+  existing: Pick<ModelProvider, 'endpoints' | 'authKind' | 'headers'> & {
+    kind?: ModelProvider['kind']
+  },
   discovered: {
     protocol: ProviderProtocol
     baseUrl: string
@@ -222,6 +224,7 @@ export function canReuseProviderForMerge(
     headers?: Readonly<Record<string, string>>
   },
 ): boolean {
+  if (existing.kind === 'plugin') return false
   const existingUrl = existing.endpoints[discovered.protocol]?.trim()
   if (!existingUrl) return false
   if (

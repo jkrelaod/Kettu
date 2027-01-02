@@ -379,9 +379,11 @@ function AgentPageBody({ status }: { status: AgentStatus }) {
         )}
         {(!officialDisabled || accountExpanded) &&
           !providerMode &&
-          !providersSuffice &&
-          (r.kind === 'sign-in' || (localConfigAccount && signInPage !== null)) &&
-          (status.authMethods.length > 0 || isAntigravity || status.credentialExpired) && (
+          (signInPage !== null || (!providersSuffice && r.kind === 'sign-in')) &&
+          (signInPage !== null ||
+            status.authMethods.length > 0 ||
+            isAntigravity ||
+            status.credentialExpired) && (
             <div>
               <SignInNotice
                 status={status}

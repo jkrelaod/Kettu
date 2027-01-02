@@ -98,7 +98,7 @@ import type { WorktreeManager } from '../worktrees/manager'
 import type { JsonFile, ReturnedFile, SessionRecord, SessionsFile } from '../storage'
 import type { RunningSessionsFile } from './running-file'
 import type { SessionToolSets } from './session-tool-sets'
-import type { ServiceSuggestMode } from '../artifacts/service'
+import type { ServiceSuggestMode, SessionToolStatus } from '../artifacts/service'
 import type { MapperEffect } from '../session-updates'
 import type { TurnUsage } from '@shared/turn-usage'
 import type { ThreadStore } from '../threads/store'
@@ -336,6 +336,7 @@ export interface SessionMcp {
    * request from its agent; `null` when the session has no active own-server grant.
    */
   hasConnected?(sessionId: string): boolean | null
+  sessionToolStatus?(sessionId: string): SessionToolStatus | null
   /** Kettu's tools as the session's agent has them now; null for one that was given none. */
   given?(sessionId: string): GivenTools | null
   toolsChanged?(sessionId: string): void
@@ -449,11 +450,16 @@ export interface SessionMemoryDeps {
   readonly enabled: boolean
   /** Whether Bot memory (`layer: "bot"`) is enabled independently of `enabled` (defaults to `enabled`). */
   readonly botEnabled?: boolean
-  /** botMemory：会话另在自己的块或 Bot 上下文中看到 Bot 的记忆。 */
+  /**
+   * @param botMemory Whether the session receives Bot memory in a separate context block.
+   * @param botSession Whether to use owner-scoped guidance, even with Bot memory off.
+   * Defaults to `botMemory`.
+   */
   index(
     project: string | null,
     tools: boolean | MemoryToolAccess,
     botMemory?: boolean,
+    botSession?: boolean,
   ): Promise<string>
   /** The Bot's own memory index, which its work sessions get ahead of the project's and global. */
   botIndex?(botId: string, tools?: boolean | MemoryToolAccess): Promise<string>
@@ -788,7 +794,7 @@ export interface SessionManagerDeps {
   /** Fallback Bot work permission ceiling lookup from the Bot dispatch ledger (for legacy sessions). */
   botWorkPermission?(sessionId: string): RemoteSessionPermission | null
   /** Default visibility for a Bot's new project work sessions (`bot_private` or `project`). */
-  botDefaultWorkVisibility?(botId: string): BotWorkVisibility
+  botDefaultWorkVisibility?(botId: string, sessionId?: string): BotWorkVisibility
   /** Notifies BotManager when a local `bot_work` session's visibility changes in place. */
   onBotWorkVisibilityChanged?(sessionId: string, visibility: BotWorkVisibility): void
   /** Called when a local `bot_work` session pauses on a permission, question, plan, or elicitation. */

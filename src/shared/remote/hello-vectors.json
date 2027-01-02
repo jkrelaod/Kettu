@@ -1,0 +1,617 @@
+{
+  "comment": "A device's first message. read: what the host takes from it, null when it ends the connection; agreed: the version both speak from then on, or why there is none. names: what a name becomes that a device suggests for itself. promotes: how many messages a device says it received as it takes its session over.",
+  "hellos": [
+    {
+      "name": "the least a hello says",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" }
+      },
+      "read": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" }
+      },
+      "agreed": 4
+    },
+    {
+      "name": "a version to come",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 3, "max": 9 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" }
+      },
+      "read": {
+        "type": "hello",
+        "protocol": { "min": 3, "max": 9 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" }
+      },
+      "agreed": 4
+    },
+    {
+      "name": "only versions to come",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 5, "max": 9 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" }
+      },
+      "read": {
+        "type": "hello",
+        "protocol": { "min": 5, "max": 9 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" }
+      },
+      "agreed": "update_host"
+    },
+    {
+      "name": "the first version alone",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 1 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" }
+      },
+      "read": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 1 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" }
+      },
+      "agreed": 1
+    },
+    {
+      "name": "a data lane",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "role": "data"
+      },
+      "read": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "role": "data"
+      },
+      "agreed": 4
+    },
+    {
+      "name": "a session by its name",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "role": "control"
+      },
+      "read": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "role": "control"
+      },
+      "agreed": 4
+    },
+    {
+      "name": "pairing",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "device": { "name": " Ada’s\u0007 iPhone ", "model": "iPhone 17 Pro" }
+      },
+      "read": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "device": { "name": "Ada’s iPhone", "model": "iPhone 17 Pro" }
+      },
+      "agreed": 4
+    },
+    {
+      "name": "pairing without a model",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "device": { "name": "Ada", "model": "" }
+      },
+      "read": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "device": { "name": "Ada", "model": "" }
+      },
+      "agreed": 4
+    },
+    {
+      "name": "a model that is none",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "device": { "name": "Ada", "model": "a\nb" }
+      },
+      "read": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" }
+      },
+      "agreed": 4
+    },
+    {
+      "name": "a name of nothing",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "device": { "name": " \u0000 ", "model": "" }
+      },
+      "read": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" }
+      },
+      "agreed": 4
+    },
+    {
+      "name": "going on",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "resume": { "token": "AbC_-9", "received": 12 }
+      },
+      "read": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "resume": { "token": "AbC_-9", "received": 12 }
+      },
+      "agreed": 4
+    },
+    {
+      "name": "going on, and keeping the other",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "resume": { "token": "a", "received": 0 },
+        "standby": "keep"
+      },
+      "read": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "resume": { "token": "a", "received": 0 },
+        "standby": "keep"
+      },
+      "agreed": 4
+    },
+    {
+      "name": "going on beside the other",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "resume": { "token": "a", "received": 0 },
+        "standby": "join"
+      },
+      "read": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "resume": { "token": "a", "received": 0 },
+        "standby": "join"
+      },
+      "agreed": 4
+    },
+    {
+      "name": "a standby of nothing",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "standby": "join"
+      },
+      "read": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" }
+      },
+      "agreed": 4
+    },
+    {
+      "name": "a standby of another word",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "resume": { "token": "a", "received": 0 },
+        "standby": "lead"
+      },
+      "read": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "resume": { "token": "a", "received": 0 }
+      },
+      "agreed": 4
+    },
+    {
+      "name": "a token that is none",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "resume": { "token": "a/b", "received": 1 }
+      },
+      "read": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" }
+      },
+      "agreed": 4
+    },
+    {
+      "name": "fewer than none received",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "resume": { "token": "a", "received": -1 }
+      },
+      "read": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" }
+      },
+      "agreed": 4
+    },
+    {
+      "name": "half a message received",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "resume": { "token": "a", "received": 1.5 }
+      },
+      "read": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" }
+      },
+      "agreed": 4
+    },
+    {
+      "name": "features",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "features": [
+          "browser",
+          "",
+          7,
+          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "relay-regions"
+        ]
+      },
+      "read": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "features": ["browser", "relay-regions"]
+      },
+      "agreed": 4
+    },
+    {
+      "name": "more features than are read",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "features": [
+          "f0",
+          "f1",
+          "f2",
+          "f3",
+          "f4",
+          "f5",
+          "f6",
+          "f7",
+          "f8",
+          "f9",
+          "f10",
+          "f11",
+          "f12",
+          "f13",
+          "f14",
+          "f15",
+          "f16",
+          "f17",
+          "f18",
+          "f19"
+        ]
+      },
+      "read": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "features": [
+          "f0",
+          "f1",
+          "f2",
+          "f3",
+          "f4",
+          "f5",
+          "f6",
+          "f7",
+          "f8",
+          "f9",
+          "f10",
+          "f11",
+          "f12",
+          "f13",
+          "f14",
+          "f15"
+        ]
+      },
+      "agreed": 4
+    },
+    {
+      "name": "features that are no list",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "features": "browser"
+      },
+      "read": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" }
+      },
+      "agreed": 4
+    },
+    {
+      "name": "an account",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "account": "user_123"
+      },
+      "read": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "account": "user_123"
+      },
+      "agreed": 4
+    },
+    {
+      "name": "an account of nothing",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "account": ""
+      },
+      "read": null
+    },
+    {
+      "name": "an account that is null",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "account": null
+      },
+      "read": null
+    },
+    {
+      "name": "an account of two lines",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "account": "a\nb"
+      },
+      "read": null
+    },
+    {
+      "name": "the longest account",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "account": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "read": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "account": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "agreed": 4
+    },
+    {
+      "name": "an account too long",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "account": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "read": null
+    },
+    {
+      "name": "a field as long as one is",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": {
+          "kind": "ios",
+          "version": "0.2.5",
+          "platform": "🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊"
+        }
+      },
+      "read": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": {
+          "kind": "ios",
+          "version": "0.2.5",
+          "platform": "🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊"
+        }
+      },
+      "agreed": 4
+    },
+    {
+      "name": "a field too long",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": {
+          "kind": "ios",
+          "version": "0.2.5",
+          "platform": "🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊x"
+        }
+      },
+      "read": null
+    },
+    {
+      "name": "an empty field",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "", "platform": "iOS 26.1" }
+      },
+      "read": null
+    },
+    {
+      "name": "a field missing",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "1" }
+      },
+      "read": null
+    },
+    {
+      "name": "a field that is no text",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": 7, "version": "0.2.5", "platform": "iOS 26.1" }
+      },
+      "read": null
+    },
+    {
+      "name": "another role",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "role": "admin"
+      },
+      "read": null
+    },
+    {
+      "name": "a role that is null",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" },
+        "role": null
+      },
+      "read": null
+    },
+    {
+      "name": "another type",
+      "hello": {
+        "type": "request",
+        "protocol": { "min": 1, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" }
+      },
+      "read": null
+    },
+    {
+      "name": "versions the wrong way round",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 4, "max": 1 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" }
+      },
+      "read": null
+    },
+    {
+      "name": "version zero",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": 0, "max": 4 },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" }
+      },
+      "read": null
+    },
+    {
+      "name": "versions as text",
+      "hello": {
+        "type": "hello",
+        "protocol": { "min": "1", "max": "4" },
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" }
+      },
+      "read": null
+    },
+    {
+      "name": "no versions",
+      "hello": {
+        "type": "hello",
+        "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" }
+      },
+      "read": null
+    },
+    {
+      "name": "a list",
+      "hello": [
+        {
+          "type": "hello",
+          "protocol": { "min": 1, "max": 4 },
+          "client": { "kind": "ios", "version": "0.2.5", "platform": "iOS 26.1" }
+        }
+      ],
+      "read": null
+    },
+    { "name": "null", "hello": null, "read": null }
+  ],
+  "names": [
+    { "typed": " Ada ", "name": "Ada" },
+    { "typed": "a\u0000bc", "name": "abc" },
+    { "typed": "", "name": null },
+    { "typed": "   ", "name": null },
+    {
+      "typed": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "typed": "🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊",
+      "name": "🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊"
+    },
+    {
+      "typed": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx y",
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    { "typed": "　全角﻿", "name": "全角" },
+    {
+      "typed": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "name": null
+    },
+    { "typed": 7, "name": null },
+    { "typed": null, "name": null }
+  ],
+  "promotes": [
+    { "message": { "type": "standby.promote", "received": 3 }, "received": 3 },
+    { "message": { "type": "standby.promote", "received": -1 }, "received": null },
+    { "message": { "type": "standby.promote", "received": "3" }, "received": null },
+    { "message": { "type": "standby", "received": 3 }, "received": null },
+    { "message": null, "received": null }
+  ]
+}

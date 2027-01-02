@@ -38,6 +38,8 @@ import {
 import { parseRunningSessionsFile, runningSessionsFile } from './sessions/running-file'
 import type { UnreadableEntry } from './unreadable'
 import { parseAgentOptionsFile } from './agent-options'
+import { rememberedEntry, Slot } from './agent-manager/slot'
+import { DROID } from './agents/droid'
 import { Projects } from './projects'
 
 it.each(['default', true, false] as const)(
@@ -3640,5 +3642,69 @@ describe('the host files', () => {
         historyInOriginalTool: true,
       })
     }
+  })
+
+  it('preserves AgentAccount.localConfig on storage round-trip and omits synthetic localConfig accounts from rememberedEntry', () => {
+    // 1. `parseAgentsFile` (`accountOf`) preserves `localConfig: true` across disk round-trip.
+    const serialized = JSON.stringify({
+      version: 1,
+      agents: {
+        droid: {
+          account: {
+            kind: 'api_key',
+            label: 'Custom models',
+            localConfig: true,
+            email: null,
+          },
+          limits: [],
+        },
+        'claude-code': {
+          account: {
+            kind: 'account',
+            label: 'Claude Max',
+            email: 'user@example.com',
+          },
+          limits: [],
+        },
+      },
+    })
+    const parsed = parseAgentsFile(JSON.parse(serialized))
+    expect(typeof parsed).not.toBe('string')
+    if (typeof parsed !== 'string') {
+      expect(parsed.agents.droid?.account).toEqual({
+        kind: 'api_key',
+        label: 'Custom models',
+        localConfig: true,
+        email: null,
+      })
+      expect(parsed.agents['claude-code']?.account).toEqual({
+        kind: 'account',
+        label: 'Claude Max',
+        email: 'user@example.com',
+      })
+      expect(parsed.agents['claude-code']?.account?.localConfig).toBeUndefined()
+    }
+
+    // 2. `rememberedEntry` omits synthetic `localConfig` accounts so restarts derive them fresh
+    //    from `.factory/settings.json` instead of persisting stale placeholders.
+    const slot = new Slot('droid', { def: DROID } as never, null)
+    slot.account = {
+      kind: 'api_key',
+      label: 'Custom models',
+      localConfig: true,
+      email: null,
+    }
+    expect(rememberedEntry(slot)).toBeNull()
+
+    slot.account = {
+      kind: 'account',
+      label: 'Factory Pro',
+      email: 'pro@example.com',
+    }
+    expect(rememberedEntry(slot)?.account).toEqual({
+      kind: 'account',
+      label: 'Factory Pro',
+      email: 'pro@example.com',
+    })
   })
 })

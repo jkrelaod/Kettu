@@ -270,9 +270,17 @@ const theme = EditorView.theme({
 class ComposerView extends EditorView {
   private resting = false
 
+  get isResting(): boolean {
+    return this.resting
+  }
+
   rest(): void {
-    if (this.root.activeElement === this.contentDOM) this.contentDOM.blur()
+    // Defer blur past React's `resetAfterCommit` so selection restoration never runs on it.
     this.resting = true
+  }
+
+  blurIfResting(): void {
+    if (this.resting && this.root.activeElement === this.contentDOM) this.contentDOM.blur()
   }
 
   wake(): void {
@@ -282,6 +290,21 @@ class ComposerView extends EditorView {
 
   override requestMeasure(...request: Parameters<EditorView['requestMeasure']>): void {
     if (!this.resting) super.requestMeasure(...request)
+  }
+
+  // Out of sight the editor would read its scroll position, which lays out the whole view at rest.
+  override get inView(): boolean {
+    return !this.resting && super.inView
+  }
+
+  override destroy(): void {
+    // A caret left behind moves to what held the editor, and the browser then searches all of that
+    // for a place to draw it, again with every change of style anywhere in the window.
+    const selection = getSelection()
+    if (selection?.anchorNode && this.dom.contains(selection.anchorNode)) {
+      selection.removeAllRanges()
+    }
+    super.destroy()
   }
 }
 
@@ -391,17 +414,26 @@ export function ComposerEditor({
     kept?.wake()
     // With the text it was left with, it goes on as it was, with its caret and what it can undo.
     if (kept?.state.doc.eq(doc)) return leave
+    const blockWhileResting = (event: Event): boolean => {
+      if (!view.current?.isResting) return false
+      event.preventDefault()
+      event.stopPropagation()
+      return true
+    }
     const state = EditorState.create({
       doc,
       selection,
       extensions: [
         Prec.highest(
           EditorView.domEventHandlers({
-            keydown: (event) => keyDown(event),
-            paste: (event) => pasted(event),
+            keydown: (event) => blockWhileResting(event) || keyDown(event),
+            keypress: (event) => blockWhileResting(event),
+            paste: (event) => blockWhileResting(event) || pasted(event),
+            input: (event) => blockWhileResting(event),
             // Undo from a menu, which presses no key.
-            beforeinput: (event, view) => {
-              if (event.inputType !== 'historyUndo' || !undone(undoDepth(view.state))) {
+            beforeinput: (event, editor) => {
+              if (blockWhileResting(event)) return true
+              if (event.inputType !== 'historyUndo' || !undone(undoDepth(editor.state))) {
                 return false
               }
               event.preventDefault()
@@ -411,6 +443,7 @@ export function ComposerEditor({
             // board references are inserted at the active caret by the composer's drop handler,
             // and artifact rows become references through the box's.
             drop: (event) =>
+              blockWhileResting(event) ||
               !!event.dataTransfer?.types.includes('Files') ||
               !!event.dataTransfer?.types.includes(PICTURE_DRAG_TYPE) ||
               !!event.dataTransfer?.types.includes('application/x-kettu-board-ref') ||
@@ -423,7 +456,8 @@ export function ComposerEditor({
               blurred(event)
               return false
             },
-            compositionstart: () => {
+            compositionstart: (event) => {
+              if (blockWhileResting(event)) return true
               composeStarted()
               return false
             },
@@ -504,6 +538,13 @@ export function ComposerEditor({
     () => () => {
       view.current?.destroy()
       view.current = null
+    },
+    [],
+  )
+  // Defer blur to passive cleanup (outside mutation commit, after selection restoration).
+  useEffect(
+    () => () => {
+      view.current?.blurIfResting()
     },
     [],
   )

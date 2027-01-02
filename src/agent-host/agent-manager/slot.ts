@@ -512,6 +512,10 @@ export class Slot {
   readonly droidReconcilers = new Set<() => Promise<void>>()
   /** True once Factory Droid has been confirmed to have no active Factory subscription plan. */
   droidNoPlanConfirmed = false
+  /** True once the one-shot cold keyless OAuth verification check has run for this slot. */
+  droidColdAuthChecked = false
+  /** In-flight one-shot cold keyless OAuth check, if any. */
+  droidColdAuthRun: Promise<void> | null = null
   /** Last observed ZCode `provider_config.json` stat fingerprint reflected in cached options. */
   zcodeConfigFingerprint: string | null = null
   /** Last observed binary/version fingerprint reflected in cached options for generic agents. */
@@ -643,7 +647,9 @@ export function rememberedEntry(
   officialDisabled = false,
 ): AgentsFile['agents'][AgentId] | null {
   if (slot.def.external) return null
-  const account = slot.account?.kind === 'none' ? null : slot.account
+  // Synthetic local-config accounts (such as Droid `customModels`) are derived from disk on startup.
+  const account =
+    !slot.account || slot.account.kind === 'none' || slot.account.localConfig ? null : slot.account
   const limits = officialDisabled ? [] : [...slot.limits.values()]
   const balances = officialDisabled ? [] : slot.balances
   const init = slot.initRecord

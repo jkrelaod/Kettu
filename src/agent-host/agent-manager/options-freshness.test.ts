@@ -11,6 +11,7 @@ import type { AgentId } from '@shared/thread'
 import { AcpConnection, inProcessTransport } from '../acp/connection'
 import { AgentOptionsStore, hasModelOption, type AgentOptionsFile } from '../agent-options'
 import type { ExitInfo, SpawnedAgent } from '../agent-process'
+import { handleRuntimeAuthState, type RuntimeAuthStateHost } from './accounts'
 import { AgentManager } from '../agents'
 import { CLAUDE_CODE } from '../agents/claude-code'
 import { CODEX } from '../agents/codex'
@@ -703,9 +704,13 @@ describe('generic options freshness path', () => {
     ])
   })
 
-  it('handles Droid cold-start OAuth manual refresh, idle subscribed stale background refresh, and unread manual probes', async () => {
-    const h = await setupHarness({
+  it('handles Droid cold-start OAuth background verification, idle subscribed ageStale retention, and unread manual probes', async () => {
+    // 1a. CodeRabbit 5120478006: Cold keyless slot with active OAuth immediately imports
+    //     customModels, then a single background auth check detects `authenticated` and loads
+    //     official + custom models automatically.
+    const oauthCold = await setupHarness({
       def: DROID,
+      enableAuthStatus: true,
       beforeDetect: async (dir) => {
         await mkdir(path.join(dir, '.factory'), { recursive: true })
         await writeFile(
@@ -725,44 +730,125 @@ describe('generic options freshness path', () => {
         )
       },
     })
-    h.vendor.models = ['claude-opus-4-6', 'gpt-5.4']
-
-    // 1. Cold start imports customModels without launching Droid.
-    await h.agents.readFirstOptions('droid')
-    expect(h.counts.launches).toBe(0)
-    expect(h.models()).toEqual(['custom:cold-a'])
-
-    // 2. Manual refresh (`refreshOptions`) on an OAuth account that does NOT emit `auth/status_update`
-    //    during `initialize` still probes `session/new`, merges official + custom models, and returns `'read'`.
-    expect(await h.agents.refreshOptions('droid')).toBe('read')
-    expect(h.counts.launches).toBe(1)
-    expect(h.counts.opened).toBe(1)
-    expect(h.models()).toEqual(['claude-opus-4-6', 'gpt-5.4', 'custom:cold-a'])
-
-    // 3. Subscribed idle slot whose options age out refreshes in `readOptions('droid')` (`start: false`).
-    const droidSlot = (
-      h.agents as unknown as {
-        slots: Map<string, { account: unknown; runtime: unknown }>
+    oauthCold.vendor.models = ['claude-opus-4-6', 'gpt-5.4']
+    oauthCold.vendor.authStatus = () => ({
+      state: 'authenticated',
+      accounts: [{ active: true, label: 'Factory Pro', email: 'pro@example.com' }],
+    })
+    const oauthSlot = (
+      oauthCold.agents as unknown as {
+        slots: Map<
+          string,
+          {
+            account: unknown
+            runtime: unknown
+            droidColdAuthChecked: boolean
+            droidColdAuthRun: Promise<void> | null
+            optionsRun: Promise<unknown> | null
+          }
+        >
         stopProcess: (slot: unknown) => Promise<void>
       }
     ).slots.get('droid')!
-    droidSlot.account = { kind: 'account', label: 'Factory Pro', email: 'pro@example.com' }
+    await oauthCold.agents.readFirstOptions('droid')
+    await oauthSlot.droidColdAuthRun?.catch(() => {})
+    await oauthSlot.optionsRun?.catch(() => {})
+    expect(oauthSlot.droidColdAuthChecked).toBe(true)
+    expect(oauthCold.models()).toEqual(['claude-opus-4-6', 'gpt-5.4', 'custom:cold-a'])
+
+    // 1b. CodeRabbit 5120478006 (unauthenticated): One-shot background check confirms no-plan,
+    //     stops the idle process, keeps customModels, and subsequent reads never relaunch Droid.
+    const noPlanCold = await setupHarness({
+      def: DROID,
+      enableAuthStatus: true,
+      beforeDetect: async (dir) => {
+        await mkdir(path.join(dir, '.factory'), { recursive: true })
+        await writeFile(
+          path.join(dir, '.factory', 'settings.json'),
+          JSON.stringify({
+            customModels: [
+              {
+                id: 'custom:cold-noplan',
+                model: 'qwen-coder',
+                displayName: 'Qwen NoPlan',
+                baseUrl: 'https://relay.example.com/v1',
+                provider: 'generic-chat-completion-api',
+              },
+            ],
+          }),
+          'utf8',
+        )
+      },
+    })
+    noPlanCold.vendor.authStatus = () => ({ state: 'unauthenticated' })
+    const noPlanSlot = (
+      noPlanCold.agents as unknown as {
+        slots: Map<
+          string,
+          {
+            runtime: unknown
+            droidNoPlanConfirmed: boolean
+            droidColdAuthChecked: boolean
+            droidColdAuthRun: Promise<void> | null
+          }
+        >
+      }
+    ).slots.get('droid')!
+    await noPlanCold.agents.readFirstOptions('droid')
+    expect(noPlanCold.models()).toEqual(['custom:cold-noplan'])
+    await noPlanSlot.droidColdAuthRun?.catch(() => {})
+    expect(noPlanSlot.droidColdAuthChecked).toBe(true)
+    expect(noPlanSlot.droidNoPlanConfirmed).toBe(true)
+    expect(noPlanSlot.runtime).toBeNull()
+    const launchesAfterCheck = noPlanCold.counts.launches
+    await noPlanCold.agents.readFirstOptions('droid')
+    await noPlanCold.agents.readOptions('droid')
+    expect(noPlanCold.counts.launches).toBe(launchesAfterCheck)
+    expect(noPlanCold.models()).toEqual(['custom:cold-noplan'])
+
+    // 2. Suggestion: Subscribed idle slot whose options only age out (`ageStale: true`,
+    //    `configStale: false`) is NOT killed by `syncExternalConfig`, while `readOptions`
+    //    refreshes it cleanly, and a real settings edit (`configStale: true`) stops the idle run.
+    const h = oauthCold
+    const droidSlot = oauthSlot
+    expect(droidSlot.runtime).not.toBeNull()
+    const currentEntry = h.store.get('droid')!
+    ;(currentEntry as { observedAt: number }).observedAt = 1
+    expect(await h.agents.hasStaleConfigOptions('droid')).toBe(true)
+    expect(await h.agents.syncExternalConfig('droid')).toBe(true)
+    expect(droidSlot.runtime).not.toBeNull()
+
     await (h.agents as unknown as { stopProcess: (slot: unknown) => Promise<void> }).stopProcess(
       droidSlot,
     )
     expect(droidSlot.runtime).toBeNull()
-
-    // Force age-out on stored `observedAt`:
-    const currentEntry = h.store.get('droid')!
-    ;(currentEntry as { observedAt: number }).observedAt = 1
-    expect(await h.agents.hasStaleConfigOptions('droid')).toBe(true)
-
     h.vendor.models = ['claude-opus-4-6', 'gpt-5.4', 'gemini-3.1-pro']
     await h.agents.readOptions('droid')
     expect(h.models()).toEqual(['claude-opus-4-6', 'gpt-5.4', 'gemini-3.1-pro', 'custom:cold-a'])
     expect(await h.agents.hasStaleConfigOptions('droid')).toBe(false)
 
-    // 4. When hidden session deletion is unsupported (`unpromptedSessions === false`) and cached
+    // Real settings file change (`configStale: true`) DOES stop the idle subscribed process.
+    await h.agents.ensureReady('droid')
+    expect(droidSlot.runtime).not.toBeNull()
+    await writeFile(
+      path.join(h.dir, '.factory', 'settings.json'),
+      JSON.stringify({
+        customModels: [
+          {
+            id: 'custom:cold-b-updated',
+            model: 'qwen-coder-v2',
+            displayName: 'Qwen Coder Updated',
+            baseUrl: 'https://relay.example.com/v1',
+            provider: 'generic-chat-completion-api',
+          },
+        ],
+      }),
+      'utf8',
+    )
+    expect(await h.agents.syncExternalConfig('droid')).toBe(true)
+    expect(droidSlot.runtime).toBeNull()
+
+    // 3. When hidden session deletion is unsupported (`unpromptedSessions === false`) and cached
     //    options already exist, manual refresh reports `'unread'` instead of falsely reporting `'read'`.
     const unsupported = await setupHarness({
       def: DROID,
@@ -942,7 +1028,7 @@ describe('generic options freshness path', () => {
       await h.agents.agentEnvChanged('droid')
       h.counts.liveSessions = 1
       await h.agents.refreshOptions('droid')
-      expect(internal.usageLimits.droid.noteAuthState(slot, 'authenticated')).toBe(false)
+      expect(internal.usageLimits.droid.noteAuthState(slot, 'authenticated')).toBe(true)
       expect(slot.authenticatedRun).toBe(slot.launched)
       await h.agents.agentEnvChanged('droid')
       expect(slot.authenticatedRun).toBe(slot.launched)
@@ -1058,13 +1144,9 @@ describe('generic options freshness path', () => {
         }
       >
       usageLimits: {
+        authStateHost: () => RuntimeAuthStateHost
         droid: {
           hasPlan: (slot: unknown) => boolean
-          handleAuthState: (
-            slot: unknown,
-            generation: number,
-            state: 'authenticated' | 'unauthenticated' | 'not_required' | 'unknown',
-          ) => void
         }
       }
       guardAuthFlip: (slot: unknown, apply: () => void) => void
@@ -1172,7 +1254,12 @@ describe('generic options freshness path', () => {
       }
       try {
         const oldGen = slot.runGeneration
-        internal.usageLimits.droid.handleAuthState(slot, oldGen, 'unauthenticated')
+        handleRuntimeAuthState(
+          internal.usageLimits.authStateHost(),
+          slot as never,
+          oldGen,
+          'unauthenticated',
+        )
         expect(deferredFlip).not.toBeNull()
         slot.runGeneration = oldGen + 1
         deferredFlip!()
@@ -1427,6 +1514,159 @@ describe('generic options freshness path', () => {
     } finally {
       setLocale('en')
       await h.agents.stopAll()
+    }
+  })
+
+  it('guards cold keyless no-plan slots without auth/status or not_required and keeps billing-confirmed no-plan when the same key authenticates', async () => {
+    // 1. Must-Fix 3: Cold keyless slot with customModels against a runtime with no `auth/status`
+    //    (and also against `not_required`) keeps `planFlag === false`, preserves `localConfig: true`,
+    //    filters official models out, and never overwrites `droid:custom:` with `droid:live:`.
+    const noAuth = await setupHarness({
+      def: DROID,
+      enableAuthStatus: true,
+      beforeDetect: async (dir) => {
+        await mkdir(path.join(dir, '.factory'), { recursive: true })
+        await writeFile(
+          path.join(dir, '.factory', 'settings.json'),
+          JSON.stringify({
+            customModels: [
+              {
+                id: 'custom:strict-local',
+                model: 'deepseek-v3',
+                displayName: 'Strict Local',
+                baseUrl: 'https://relay.example.com/v1',
+                provider: 'generic-chat-completion-api',
+              },
+            ],
+          }),
+          'utf8',
+        )
+      },
+    })
+    noAuth.vendor.models = ['claude-opus-4-6', 'gpt-5.4']
+    noAuth.vendor.authStatus = () => ({ state: 'not_required' })
+
+    const noAuthInternal = noAuth.agents as unknown as {
+      slots: Map<
+        string,
+        {
+          account: { kind: string; localConfig?: boolean; label?: string } | null
+          droidConfigFingerprint: string | null
+          droidColdAuthRun: Promise<void> | null
+        }
+      >
+      usageLimits: {
+        droid: { planFlag: (s: unknown) => boolean | null; hasPlan: (s: unknown) => boolean }
+      }
+    }
+    const noAuthSlot = noAuthInternal.slots.get('droid')!
+    expect(noAuthInternal.usageLimits.droid.planFlag(noAuthSlot)).toBe(false)
+    await noAuth.agents.readFirstOptions('droid')
+    await noAuthSlot.droidColdAuthRun?.catch(() => {})
+    // Force a refresh against `not_required` runtime returning built-in official models.
+    expect(await noAuth.agents.refreshOptions('droid')).toBe('read')
+    expect(noAuthInternal.usageLimits.droid.planFlag(noAuthSlot)).toBe(false)
+    expect(noAuthInternal.usageLimits.droid.hasPlan(noAuthSlot)).toBe(false)
+    expect(noAuthSlot.account?.localConfig).toBe(true)
+    expect(noAuthSlot.droidConfigFingerprint?.startsWith('droid:custom:')).toBe(true)
+    expect(noAuth.models()).toEqual(['custom:strict-local'])
+
+    // 2. CodeRabbit 5120478011: When billing confirms no-plan for a specific `FACTORY_API_KEY`,
+    //    subsequent `auth/status = authenticated` (even with an account entry) for a runtime
+    //    launched with that SAME key must retain `droidNoPlanConfirmed` and custom-only models.
+    const sameKey = await setupHarness({
+      def: DROID,
+      enableAuthStatus: true,
+      authMethods: [{ id: 'device-pairing', name: 'Login' }],
+      beforeDetect: async (dir) => {
+        await mkdir(path.join(dir, '.factory'), { recursive: true })
+        await writeFile(
+          path.join(dir, '.factory', 'settings.json'),
+          JSON.stringify({
+            customModels: [
+              {
+                id: 'custom:free-key-only',
+                model: 'deepseek-r1',
+                displayName: 'Free Key Custom',
+                baseUrl: 'https://relay.example.com/v1',
+                provider: 'generic-chat-completion-api',
+              },
+            ],
+          }),
+          'utf8',
+        )
+      },
+    })
+    sameKey.vendor.models = ['claude-opus-4-6', 'gpt-5.4']
+    sameKey.vendor.authStatus = () => ({
+      state: 'authenticated',
+      accounts: [{ active: true, label: 'Free Tier', email: 'free@example.com' }],
+    })
+    const emptyFetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ limits: { standard: {} } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    )
+
+    const sameKeyInternal = sameKey.agents as unknown as {
+      slots: Map<
+        string,
+        {
+          account: { kind: string; localConfig?: boolean; label?: string } | null
+          runtime: {
+            connection: { readAuthStatus?: (opts?: { force?: boolean }) => Promise<void> }
+          } | null
+          droidNoPlanConfirmed: boolean
+          droidConfirmedNoPlanKey: string | null
+          droidConfigFingerprint: string | null
+          limitsRun: Promise<unknown> | null
+          optionsRun: Promise<unknown> | null
+        }
+      >
+      usageLimits: {
+        droid: { planFlag: (s: unknown) => boolean | null; hasPlan: (s: unknown) => boolean }
+      }
+    }
+    const sameKeySlot = sameKeyInternal.slots.get('droid')!
+    try {
+      sameKey.extraEnv.FACTORY_API_KEY = 'fk-valid-no-plan-key'
+      await sameKey.agents.agentEnvChanged('droid')
+      await sameKeySlot.limitsRun?.catch(() => {})
+      await vi.waitFor(() => {
+        expect(sameKeySlot.droidNoPlanConfirmed).toBe(true)
+      })
+      expect(sameKeySlot.droidConfirmedNoPlanKey).toBeTruthy()
+      expect(sameKey.models()).toEqual(['custom:free-key-only'])
+
+      // Launching Droid with that SAME no-plan key triggers `auth/status = authenticated` + account:
+      // must keep `droidNoPlanConfirmed`, `localConfig: true`, and custom-only models!
+      const rt = await sameKey.agents.ensureReady('droid')
+      await rt.connection.readAuthStatus?.({ force: true })
+      expect(sameKeySlot.droidNoPlanConfirmed).toBe(true)
+      expect(sameKeyInternal.usageLimits.droid.hasPlan(sameKeySlot)).toBe(false)
+      expect(sameKeyInternal.usageLimits.droid.planFlag(sameKeySlot)).toBe(false)
+      expect(sameKeySlot.account?.localConfig).toBe(true)
+      expect(sameKeySlot.droidConfigFingerprint?.startsWith('droid:custom:')).toBe(true)
+      expect(sameKey.models()).toEqual(['custom:free-key-only'])
+
+      // Interactive `authenticate()` STILL clears `droidNoPlanConfirmed` and restores official models.
+      await sameKey.agents.authenticate('droid', 'device-pairing', {
+        device: false,
+        openLink: () => {},
+      })
+      await sameKeySlot.optionsRun?.catch(() => {})
+      expect(sameKeySlot.droidNoPlanConfirmed).toBe(false)
+      expect(sameKeyInternal.usageLimits.droid.hasPlan(sameKeySlot)).toBe(true)
+      expect(sameKey.models()).toEqual(['claude-opus-4-6', 'gpt-5.4', 'custom:free-key-only'])
+    } finally {
+      delete sameKey.extraEnv.FACTORY_API_KEY
+      await sameKey.agents.stopAll()
+      await sameKeySlot.limitsRun?.catch(() => {})
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      await sameKeySlot.limitsRun?.catch(() => {})
+      emptyFetchSpy.mockRestore()
     }
   })
 })

@@ -55,6 +55,7 @@ import { hasEmptyAgyModelTable, isSuspiciousAgyModelShrink } from './acp/agy-mod
 import { isKiroCollapsedModelList } from './acp/kiro-models'
 import { missingCursorModels } from './acp/cursor-models'
 import { nameDevinModels } from './acp/devin-models'
+import { isQoderAgent, normalizeQoderConfig } from './acp/qoder-config'
 import { afterProviderRun, hasAgentOptions } from './agent-manager/provider-run-options'
 import { fallbackClaudeEffortOption, resolveClaudeModelChoiceValue } from './claude/config'
 import { peerSpeedOptionId, resolveCrossSpeedOption } from './codex/config'
@@ -1619,7 +1620,7 @@ export class AgentOptionsStore {
       ...(current.pinned ? { pinned: current.pinned } : {}),
       ...(current.recent ? { recent: current.recent } : {}),
       ...(current.startMode !== undefined ? { startMode: current.startMode } : {}),
-      observedAt: this.now(),
+      observedAt: current.observedAt,
       provisional: true,
     }
     if (holdsNothing(next) && next.startMode === undefined) {
@@ -1665,6 +1666,7 @@ export class AgentOptionsStore {
   private saveFile(): void {
     this.deps.file.save({
       version: 1,
+      qoderEffortFixed: true,
       agents: Object.fromEntries(this.byAgent),
       ...(this.fingerprints.size > 0
         ? { configFingerprints: Object.fromEntries(this.fingerprints) }
@@ -1900,6 +1902,11 @@ export function withFreshModels(
 // A cache of what the agents offered: an entry that does not parse is dropped, not the file.
 export function parseAgentOptionsFile(data: Record<string, unknown>): AgentOptionsFile | string {
   return parseAgentOptionsFileWith(data, (rawEntry) => {
+    if (isQoderAgent(rawEntry.agentId) && data.qoderEffortFixed !== true) delete rawEntry.noLevels
+    const config = normalizeQoderConfig(rawEntry.config, rawEntry.agentId)
+    if (config.some((o, i) => o !== rawEntry.config[i])) {
+      rawEntry = withModelLevels({ ...rawEntry, config }, config)
+    }
     const sanitized = sanitizeAgentOptionsEntry(rawEntry).entry
     return sanitized && !holdsNothing(sanitized) ? sanitized : null
   })

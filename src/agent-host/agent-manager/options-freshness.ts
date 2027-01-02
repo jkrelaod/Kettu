@@ -450,6 +450,55 @@ export const HERMES_OPTIONS_FRESHNESS: OptionsFreshness = {
   },
 }
 
+/**
+ * Schedules a single non-blocking background auth check for an unverified cold keyless Droid slot
+ * that already imported local `customModels`. Promotes to official + custom models if an existing
+ * OAuth sign-in is detected, and stops the idle process once confirmed unauthenticated/unsupported
+ * so subsequent reads never launch Droid again.
+ */
+function scheduleColdKeylessDroidAuthCheck(host: ConfigWatchHost, slot: Slot): void {
+  if (
+    slot.droidColdAuthChecked ||
+    slot.droidNoPlanConfirmed ||
+    slot.signIn === 'required' ||
+    host.stopped() ||
+    host.isDisabled(slot.id) ||
+    host.usageLimits.droid.hasFactoryKey(slot) ||
+    host.usageLimits.droid.hasPlan(slot)
+  ) {
+    return
+  }
+  slot.droidColdAuthChecked = true
+  const run = (async () => {
+    const wasRunning = slot.runtime !== null
+    let runtime
+    try {
+      runtime = slot.runtime ?? (await host.ensureReady(slot.id))
+    } catch {
+      return
+    }
+    if (host.stopped() || slot.runtime !== runtime) return
+    if (runtime.init.capabilities.authStatus && runtime.connection.readAuthStatus) {
+      await withOperationTimeout(
+        runtime.connection.readAuthStatus({ force: true }),
+        host.timings.accountReadMs,
+        `auth/status timed out after ${host.timings.accountReadMs}ms`,
+      ).catch(() => {})
+    }
+    if (host.stopped()) return
+    if (host.usageLimits.droid.hasPlan(slot)) {
+      await host.readOptions(slot.id).catch(() => {})
+      return
+    }
+    if (!wasRunning && slot.runtime === runtime && liveSessionCount(slot, host.hooks()) === 0) {
+      await host.stopProcess(slot).catch(() => {})
+    }
+  })().finally(() => {
+    if (slot.droidColdAuthRun === run) slot.droidColdAuthRun = null
+  })
+  slot.droidColdAuthRun = run
+}
+
 export const DROID_OPTIONS_FRESHNESS: OptionsFreshness = {
   keepDefaultFolderChoices: true,
   skipBackgroundWhenBusy: true,
@@ -478,6 +527,7 @@ export const DROID_OPTIONS_FRESHNESS: OptionsFreshness = {
       if (!known() || check.stale || force) {
         await host.usageLimits.droid.importCustomModels(slot, log)
       }
+      if (!force && !hasFactoryKey) scheduleColdKeylessDroidAuthCheck(host, slot)
       return
     }
     if (!force && slot.signIn === 'required') return
@@ -562,9 +612,17 @@ export const DROID_OPTIONS_FRESHNESS: OptionsFreshness = {
       check = await host.usageLimits.droid.inspectConfig(slot, computeRuntime)
     }
     if (check.planState === 'no-plan' && check.hasCustomModels) {
-      if (!start && host.hooks().optionsKnown(slot.id) && !check.stale) return null
+      if (!start && host.hooks().optionsKnown(slot.id) && !check.stale) {
+        if (!host.usageLimits.droid.hasFactoryKey(slot)) {
+          scheduleColdKeylessDroidAuthCheck(host, slot)
+        }
+        return null
+      }
       const imported = await host.usageLimits.droid.importCustomModels(slot, log)
       if (imported) watch.forgetOptionsFailures(slot)
+      if (!host.usageLimits.droid.hasFactoryKey(slot)) {
+        scheduleColdKeylessDroidAuthCheck(host, slot)
+      }
       return imported
     }
     if (slot.signIn === 'required') return null
@@ -634,7 +692,7 @@ export const DROID_OPTIONS_FRESHNESS: OptionsFreshness = {
       await host.usageLimits.droid.syncLocalConfig(slot, { stopIdleOnChange: true })
       return true
     }
-    if (slot.runtime && liveSessionCount(slot, host.hooks()) === 0) {
+    if (check.configStale && slot.runtime && liveSessionCount(slot, host.hooks()) === 0) {
       await host.stopProcess(slot)
     }
     return true

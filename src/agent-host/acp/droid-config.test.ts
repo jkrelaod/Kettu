@@ -1,3 +1,4 @@
+import { agent, methods } from '@agentclientprotocol/sdk/unstable'
 import { writeFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
@@ -30,6 +31,7 @@ import {
 import { Slot } from '../agent-manager/slot'
 import { DROID } from '../agents/droid'
 import { setLocale } from '../i18n'
+import { AcpConnection, inProcessTransport } from './connection'
 import {
   buildDroidCustomModelsOptions,
   droidConfigWatchTargets,
@@ -934,8 +936,8 @@ describe('syncDroidLocalConfig, plan state transitions, and cache invalidation',
     expect(uninstalled.account).toBeNull()
     expect(cachedConfig).toBeUndefined()
 
-    // 2. Installed cold slot without FACTORY_API_KEY imports customModels directly while keeping
-    //    live ACP `droidPlanFlag` neutral (`null`) until `auth/status` confirms auth state.
+    // 2. Installed cold slot without FACTORY_API_KEY imports customModels directly and marks the
+    //    synthetic `localConfig` account, setting `droidPlanFlag` to `false` until OAuth confirms.
     const cold = makeSlot(true)
     expect(droidPlanState(host, cold)).toBe('no-plan')
     expect(droidPlanFlag(host, cold)).toBeNull()
@@ -943,7 +945,7 @@ describe('syncDroidLocalConfig, plan state transitions, and cache invalidation',
     expect(cachedConfig?.find((o) => o.category === 'model')?.choices?.map((c) => c.value)).toEqual(
       ['custom:cold-1'],
     )
-    expect(droidPlanFlag(host, cold)).toBeNull()
+    expect(droidPlanFlag(host, cold)).toBe(false)
 
     // 3. When OAuth / device-pairing runtime authenticates, custom-only catalog clears, official
     //    models stay intact, and subsequent customModels edits/removals merge cleanly & recycle idle runtime.
@@ -2678,5 +2680,269 @@ describe('syncDroidLocalConfig, plan state transitions, and cache invalidation',
         (s) => !s.models.includes('custom:v1') && !s.models.includes('custom:v2-newer'),
       ),
     ).toBe(true)
+  })
+
+  it('reuses parsed settings in inspectDroidConfig on unchanged stat fingerprint and rejects post-read oversized files', async () => {
+    const root = await makeTempDir()
+    const factoryDir = path.join(root, '.factory')
+    await mkdir(factoryDir, { recursive: true })
+    const settingsFile = path.join(factoryDir, 'settings.json')
+    await writeFile(
+      settingsFile,
+      JSON.stringify({
+        customModels: [
+          { id: 'custom:cached-m', model: 'qwen', baseUrl: 'https://relay.example.com/v1' },
+        ],
+      }),
+      'utf8',
+    )
+
+    // 1. Post-readFile size guard catches TOCTOU growth even when stat reports a small file.
+    const toctouRead = await readDroidSettings({
+      env: { [HOST_HOME_VAR]: root },
+      home: root,
+      platform: HOST_PLATFORM,
+      fs: {
+        stat: async () => ({ isFile: () => true, mtimeMs: 1234, size: 64 }) as never,
+        readFile: (async () =>
+          `{"customModels":[{"id":"custom:big","model":"${'a'.repeat(2 * 1024 * 1024 + 64)}"}]}`) as never,
+      },
+    })
+    expect(toctouRead.error).toBe(true)
+    expect(toctouRead.settings.customModels).toEqual([])
+
+    // 2. `inspectDroidConfig` reuses `slot.droidParsedSettings` when `droidObservedSettingsFp`
+    //    matches `droidSettingsState`, and separates `configStale` from `ageStale`.
+    const slot = makeSlot(true)
+    slot.account = { kind: 'account', label: 'Factory Pro', email: 'pro@example.com' }
+    const initialState = await droidSettingsState({
+      env: { [HOST_HOME_VAR]: root },
+      home: root,
+      platform: HOST_PLATFORM,
+    })
+    const cachedSnapshot = parseDroidSettingsContent(
+      JSON.stringify({
+        customModels: [
+          { id: 'custom:reused-sentinel', model: 'sentinel', baseUrl: 'https://r.example.com/v1' },
+        ],
+      }),
+    )
+    slot.droidParsedSettings = cachedSnapshot
+    slot.droidObservedSettingsFp = initialState.fingerprint
+    slot.droidCustomModelsCount = 1
+    const liveFp = formatDroidLiveFingerprint(initialState.fingerprint, 'runtime:1.0.0', [
+      'custom:reused-sentinel',
+    ])
+    slot.droidConfigFingerprint = liveFp
+    const sessionHooks: Partial<AgentSessionHooks> = {
+      optionsKnown: () => true,
+      optionsMeta: () => ({
+        observedAt: 1, // aged out
+        configFingerprint: liveFp,
+        program: null,
+        hasModelOption: true,
+        config: [
+          {
+            id: 'model',
+            name: 'Model',
+            category: 'model',
+            type: 'select',
+            value: 'claude-opus-4-6',
+            choices: [{ value: 'claude-opus-4-6', name: 'Claude Opus 4.6' }],
+          },
+        ],
+      }),
+      optionsFingerprintSeen: () => {},
+      liveSessions: () => 0,
+    }
+    const host: DroidConfigSyncHost = {
+      deps: { platform: HOST_PLATFORM, reportsDir: root },
+      timings: { optionsStaleMs: 60_000 },
+      hooks: () => sessionHooks as AgentSessionHooks,
+      openCodeEnv: () => ({ [HOST_HOME_VAR]: root }),
+      openCodeHome: () => root,
+      chosenFolder: () => null,
+      isOfficialDisabled: () => false,
+      stopProcess: async () => {},
+      setAccount: () => {},
+      signedIn: () => {},
+      signedOut: () => {},
+      emit: () => {},
+      computeRuntimeFingerprint: async () => ({ fingerprint: 'runtime:1.0.0', binaryMtimeMs: 0 }),
+    }
+    const check = await inspectDroidConfig(host, slot)
+    expect(slot.droidParsedSettings).toBe(cachedSnapshot)
+    expect(check.stale).toBe(true)
+    expect(check.configStale).toBe(false)
+  })
+
+  it('serializes ACP v1 live Droid reconciliation through configQueues ahead of concurrent prompt()', async () => {
+    const root = await makeTempDir()
+    const factoryDir = path.join(root, '.factory')
+    await mkdir(factoryDir, { recursive: true })
+    const settingsFile = path.join(factoryDir, 'settings.json')
+    const writeCfg = (id: string, model: string) =>
+      writeFile(
+        settingsFile,
+        JSON.stringify({
+          customModels: [
+            {
+              id,
+              model,
+              displayName: model,
+              baseUrl: 'https://relay.example.com/v1',
+              provider: 'generic-chat-completion-api',
+            },
+          ],
+        }),
+        'utf8',
+      )
+    await writeCfg('custom:v1-first', 'first-model')
+
+    const wireEvents: string[] = []
+    let gateSecondSwitch = false
+    let signalSwitchInFlight!: () => void
+    const switchInFlight = new Promise<void>((resolve) => {
+      signalSwitchInFlight = resolve
+    })
+    let releaseSwitch!: () => void
+    const switchGate = new Promise<void>((resolve) => {
+      releaseSwitch = resolve
+    })
+    let currentModel = 'claude-opus-4-6'
+    let activeModels = ['claude-opus-4-6', 'custom:v1-first']
+
+    const acpModelOpt = () => ({
+      type: 'select' as const,
+      id: 'model',
+      name: 'Model',
+      category: 'model' as const,
+      currentValue: currentModel,
+      options: activeModels.map((v) => ({ value: v, name: v })),
+    })
+
+    const fakeDroid = agent({ name: 'droid' })
+      .onRequest(methods.agent.initialize, () => ({
+        protocolVersion: 1,
+        agentInfo: { name: 'droid', version: '1.42.0' },
+        agentCapabilities: { sessionCapabilities: { close: {} } },
+        authMethods: [],
+      }))
+      .onRequest(methods.agent.session.new, () => ({
+        sessionId: 's-v1-queue',
+        configOptions: [acpModelOpt()],
+      }))
+      .onRequest(methods.agent.session.setConfigOption, async (ctx) => {
+        const val = String((ctx.params as { value?: unknown }).value ?? '')
+        wireEvents.push(`setConfig:${val}:start`)
+        if (gateSecondSwitch && val === 'custom:v1-second') {
+          signalSwitchInFlight()
+          await switchGate
+        }
+        currentModel = val
+        wireEvents.push(`setConfig:${val}:end`)
+        return { configOptions: [acpModelOpt()] }
+      })
+      .onRequest(methods.agent.session.prompt, () => {
+        wireEvents.push('prompt')
+        return { stopReason: 'end_turn' as const }
+      })
+
+    let reconciler: (() => Promise<void>) | null = null
+    let currentSettings = parseDroidSettingsContent(
+      JSON.stringify({
+        customModels: [
+          {
+            id: 'custom:v1-first',
+            model: 'first-model',
+            baseUrl: 'https://relay.example.com/v1',
+          },
+        ],
+      }),
+    )
+
+    const conn = await AcpConnection.connect(inProcessTransport(fakeDroid), {
+      agentId: 'droid',
+      name: 'Factory Droid',
+      home: root,
+      env: { [HOST_HOME_VAR]: root },
+      platform: HOST_PLATFORM,
+      hasDroidPlan: () => false,
+      droidSettings: () => currentSettings,
+      registerDroidReconciler: (fn) => {
+        reconciler = fn
+        return () => {
+          reconciler = null
+        }
+      },
+      traffic: () => {},
+      account: () => {},
+      ignored: () => {},
+      log: () => {},
+    })
+
+    try {
+      await conn.initialize('0.1.0')
+      const opened = await conn.newSession(root, {})
+      expect(opened.config.find((o) => o.category === 'model')?.value).toBe('custom:v1-first')
+      expect(wireEvents).toEqual([
+        'setConfig:custom:v1-first:start',
+        'setConfig:custom:v1-first:end',
+      ])
+
+      let liveConfig = opened.config
+      const target = {
+        context: () => ({
+          thread: { session: { status: 'ready', config: liveConfig } },
+        }),
+        apply: (out: { patches: Array<{ op: string; changes?: { config?: ConfigOption[] } }> }) => {
+          for (const p of out.patches) {
+            if (p.op === 'session.update' && p.changes?.config) liveConfig = p.changes.config
+          }
+        },
+      }
+      conn.register(opened.sessionId, target as never)
+
+      // Update settings to `custom:v1-second`, trigger live reconciliation with a gated
+      // `setConfigOption`, and submit a concurrent `prompt()` -- `configQueues` must hold
+      // `prompt()` until the in-flight model switch completes.
+      await writeCfg('custom:v1-second', 'second-model')
+      activeModels = ['claude-opus-4-6', 'custom:v1-second']
+      currentSettings = parseDroidSettingsContent(
+        JSON.stringify({
+          customModels: [
+            {
+              id: 'custom:v1-second',
+              model: 'second-model',
+              baseUrl: 'https://relay.example.com/v1',
+            },
+          ],
+        }),
+      )
+      gateSecondSwitch = true
+      const reconcilePromise = reconciler!()
+      await switchInFlight
+
+      const promptPromise = conn.prompt(opened.sessionId, [{ type: 'text', text: 'hello' }])
+      await new Promise((resolve) => setTimeout(resolve, 25))
+      expect(wireEvents).toEqual([
+        'setConfig:custom:v1-first:start',
+        'setConfig:custom:v1-first:end',
+        'setConfig:custom:v1-second:start',
+      ])
+
+      releaseSwitch()
+      await Promise.all([reconcilePromise, promptPromise])
+      expect(wireEvents).toEqual([
+        'setConfig:custom:v1-first:start',
+        'setConfig:custom:v1-first:end',
+        'setConfig:custom:v1-second:start',
+        'setConfig:custom:v1-second:end',
+        'prompt',
+      ])
+      expect(liveConfig.find((o) => o.category === 'model')?.value).toBe('custom:v1-second')
+    } finally {
+      await conn.close()
+    }
   })
 })

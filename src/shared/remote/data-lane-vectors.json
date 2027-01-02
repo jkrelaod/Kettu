@@ -1,0 +1,1298 @@
+{
+  "comment": "The messages of a data lane and the host side of one. invalid: what a message is refused for, without its content. transcripts: in order, a message or bytes that arrive or what the host does, and everything it sends before the next step; out with a length is that many bytes of the stream. A host whose onIncoming takes every stream, unless refuse says it takes none; window is the one it offers.",
+  "valid": [
+    {
+      "type": "lane.open",
+      "stream": 1,
+      "target": {
+        "kind": "core",
+        "service": "forward"
+      },
+      "initWindow": 524288
+    },
+    {
+      "type": "lane.open",
+      "stream": 4294967295,
+      "target": {
+        "kind": "core",
+        "service": "file-transfer"
+      },
+      "initWindow": 2097152,
+      "meta": {
+        "path": "/a",
+        "n": 1
+      }
+    },
+    {
+      "type": "lane.open",
+      "stream": 3,
+      "target": {
+        "kind": "plugin",
+        "pluginId": "sh.kettu.remote-desktop",
+        "channel": "rd/video"
+      },
+      "initWindow": 1
+    },
+    {
+      "type": "lane.ack",
+      "stream": 1,
+      "ok": true,
+      "initWindow": 524288
+    },
+    {
+      "type": "lane.ack",
+      "stream": 1,
+      "ok": false
+    },
+    {
+      "type": "lane.ack",
+      "stream": 1,
+      "ok": false,
+      "error": {
+        "code": "forbidden",
+        "message": "No"
+      }
+    },
+    {
+      "type": "lane.credit",
+      "stream": 2,
+      "addBytes": 131072
+    },
+    {
+      "type": "stream.end",
+      "stream": 2
+    },
+    {
+      "type": "stream.cancel",
+      "stream": 2
+    },
+    {
+      "type": "stream.cancel",
+      "stream": 2,
+      "error": {
+        "code": "timeout",
+        "message": "Late"
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "message": null,
+      "info": {
+        "reason": "not_object"
+      }
+    },
+    {
+      "message": [],
+      "info": {
+        "reason": "not_object"
+      }
+    },
+    {
+      "message": "lane.open",
+      "info": {
+        "reason": "not_object"
+      }
+    },
+    {
+      "message": {},
+      "info": {
+        "reason": "missing_type"
+      }
+    },
+    {
+      "message": {
+        "type": 7
+      },
+      "info": {
+        "reason": "missing_type"
+      }
+    },
+    {
+      "message": {
+        "type": "lane.close",
+        "stream": 1
+      },
+      "info": {
+        "type": "lane.close",
+        "reason": "unknown_type"
+      }
+    },
+    {
+      "message": {
+        "type": "/etc/passwd"
+      },
+      "info": {
+        "type": "<redacted>",
+        "reason": "unknown_type"
+      }
+    },
+    {
+      "message": {
+        "type": "lane.open",
+        "stream": 0,
+        "target": {
+          "kind": "core",
+          "service": "ports"
+        },
+        "initWindow": 1
+      },
+      "info": {
+        "type": "lane.open",
+        "targetKind": "core",
+        "service": "ports",
+        "reason": "invalid_stream_id"
+      }
+    },
+    {
+      "message": {
+        "type": "lane.open",
+        "stream": 4294967296,
+        "target": {
+          "kind": "core",
+          "service": "ports"
+        },
+        "initWindow": 1
+      },
+      "info": {
+        "type": "lane.open",
+        "targetKind": "core",
+        "service": "ports",
+        "reason": "invalid_stream_id"
+      }
+    },
+    {
+      "message": {
+        "type": "lane.open",
+        "stream": 1.5,
+        "target": {
+          "kind": "core",
+          "service": "ports"
+        },
+        "initWindow": 1
+      },
+      "info": {
+        "type": "lane.open",
+        "targetKind": "core",
+        "service": "ports",
+        "reason": "invalid_stream_id"
+      }
+    },
+    {
+      "message": {
+        "type": "lane.open",
+        "stream": 1,
+        "target": null,
+        "initWindow": 1
+      },
+      "info": {
+        "type": "lane.open",
+        "reason": "invalid_target"
+      }
+    },
+    {
+      "message": {
+        "type": "lane.open",
+        "stream": 1,
+        "target": {},
+        "initWindow": 1
+      },
+      "info": {
+        "type": "lane.open",
+        "reason": "invalid_target"
+      }
+    },
+    {
+      "message": {
+        "type": "lane.open",
+        "stream": 1,
+        "target": {
+          "kind": "core"
+        },
+        "initWindow": 1
+      },
+      "info": {
+        "type": "lane.open",
+        "targetKind": "core",
+        "reason": "invalid_core_service"
+      }
+    },
+    {
+      "message": {
+        "type": "lane.open",
+        "stream": 1,
+        "target": {
+          "kind": "core",
+          "service": "shell"
+        },
+        "initWindow": 1
+      },
+      "info": {
+        "type": "lane.open",
+        "targetKind": "core",
+        "service": "shell",
+        "reason": "unsupported_core_service"
+      }
+    },
+    {
+      "message": {
+        "type": "lane.open",
+        "stream": 1,
+        "target": {
+          "kind": "core",
+          "service": "../shell"
+        },
+        "initWindow": 1
+      },
+      "info": {
+        "type": "lane.open",
+        "targetKind": "core",
+        "service": "<redacted>",
+        "reason": "unsupported_core_service"
+      }
+    },
+    {
+      "message": {
+        "type": "lane.open",
+        "stream": 1,
+        "target": {
+          "kind": "future"
+        },
+        "initWindow": 1
+      },
+      "info": {
+        "type": "lane.open",
+        "targetKind": "future",
+        "reason": "unsupported_target_kind"
+      }
+    },
+    {
+      "message": {
+        "type": "lane.open",
+        "stream": 1,
+        "target": {
+          "kind": "plugin",
+          "pluginId": "Upper",
+          "channel": "a"
+        },
+        "initWindow": 1
+      },
+      "info": {
+        "type": "lane.open",
+        "targetKind": "plugin",
+        "reason": "invalid_plugin_target"
+      }
+    },
+    {
+      "message": {
+        "type": "lane.open",
+        "stream": 1,
+        "target": {
+          "kind": "plugin",
+          "pluginId": "a..b",
+          "channel": "a"
+        },
+        "initWindow": 1
+      },
+      "info": {
+        "type": "lane.open",
+        "targetKind": "plugin",
+        "reason": "invalid_plugin_target"
+      }
+    },
+    {
+      "message": {
+        "type": "lane.open",
+        "stream": 1,
+        "target": {
+          "kind": "plugin",
+          "pluginId": "a",
+          "channel": "a/"
+        },
+        "initWindow": 1
+      },
+      "info": {
+        "type": "lane.open",
+        "targetKind": "plugin",
+        "reason": "invalid_plugin_target"
+      }
+    },
+    {
+      "message": {
+        "type": "lane.open",
+        "stream": 1,
+        "target": {
+          "kind": "plugin",
+          "pluginId": "a",
+          "channel": "../a"
+        },
+        "initWindow": 1
+      },
+      "info": {
+        "type": "lane.open",
+        "targetKind": "plugin",
+        "reason": "invalid_plugin_target"
+      }
+    },
+    {
+      "message": {
+        "type": "lane.open",
+        "stream": 1,
+        "target": {
+          "kind": "core",
+          "service": "ports"
+        },
+        "initWindow": 0
+      },
+      "info": {
+        "type": "lane.open",
+        "targetKind": "core",
+        "service": "ports",
+        "reason": "invalid_init_window"
+      }
+    },
+    {
+      "message": {
+        "type": "lane.open",
+        "stream": 1,
+        "target": {
+          "kind": "core",
+          "service": "ports"
+        },
+        "initWindow": 2097153
+      },
+      "info": {
+        "type": "lane.open",
+        "targetKind": "core",
+        "service": "ports",
+        "reason": "invalid_init_window"
+      }
+    },
+    {
+      "message": {
+        "type": "lane.open",
+        "stream": 1,
+        "target": {
+          "kind": "core",
+          "service": "ports"
+        },
+        "initWindow": 1,
+        "meta": []
+      },
+      "info": {
+        "type": "lane.open",
+        "targetKind": "core",
+        "service": "ports",
+        "reason": "invalid_meta"
+      }
+    },
+    {
+      "message": {
+        "type": "lane.open",
+        "stream": 1,
+        "target": {
+          "kind": "core",
+          "service": "ports"
+        },
+        "initWindow": 1,
+        "meta": null
+      },
+      "info": {
+        "type": "lane.open",
+        "targetKind": "core",
+        "service": "ports",
+        "reason": "invalid_meta"
+      }
+    },
+    {
+      "message": {
+        "type": "lane.ack",
+        "stream": 0,
+        "ok": true,
+        "initWindow": 1
+      },
+      "info": {
+        "type": "lane.ack",
+        "reason": "invalid_stream_id"
+      }
+    },
+    {
+      "message": {
+        "type": "lane.ack",
+        "stream": 1,
+        "initWindow": 1
+      },
+      "info": {
+        "type": "lane.ack",
+        "reason": "invalid_ack_ok"
+      }
+    },
+    {
+      "message": {
+        "type": "lane.ack",
+        "stream": 1,
+        "ok": true
+      },
+      "info": {
+        "type": "lane.ack",
+        "reason": "invalid_init_window"
+      }
+    },
+    {
+      "message": {
+        "type": "lane.ack",
+        "stream": 1,
+        "ok": true,
+        "initWindow": 1,
+        "error": {
+          "code": "busy",
+          "message": ""
+        }
+      },
+      "info": {
+        "type": "lane.ack",
+        "reason": "unexpected_ack_error"
+      }
+    },
+    {
+      "message": {
+        "type": "lane.ack",
+        "stream": 1,
+        "ok": false,
+        "initWindow": 1
+      },
+      "info": {
+        "type": "lane.ack",
+        "reason": "unexpected_ack_window"
+      }
+    },
+    {
+      "message": {
+        "type": "lane.ack",
+        "stream": 1,
+        "ok": false,
+        "error": {
+          "code": "nonsense",
+          "message": ""
+        }
+      },
+      "info": {
+        "type": "lane.ack",
+        "reason": "invalid_error"
+      }
+    },
+    {
+      "message": {
+        "type": "lane.credit",
+        "stream": 1,
+        "addBytes": 0
+      },
+      "info": {
+        "type": "lane.credit",
+        "reason": "invalid_credit_bytes"
+      }
+    },
+    {
+      "message": {
+        "type": "lane.credit",
+        "stream": -1,
+        "addBytes": 1
+      },
+      "info": {
+        "type": "lane.credit",
+        "reason": "invalid_stream_id"
+      }
+    },
+    {
+      "message": {
+        "type": "stream.end",
+        "stream": "x"
+      },
+      "info": {
+        "type": "stream.end",
+        "reason": "invalid_stream_id"
+      }
+    },
+    {
+      "message": {
+        "type": "stream.cancel"
+      },
+      "info": {
+        "type": "stream.cancel",
+        "reason": "invalid_stream_id"
+      }
+    },
+    {
+      "message": {
+        "type": "stream.cancel",
+        "stream": 1,
+        "error": "late"
+      },
+      "info": {
+        "type": "stream.cancel",
+        "reason": "invalid_error"
+      }
+    }
+  ],
+  "transcripts": [
+    {
+      "name": "opens, answers and ends from both sides",
+      "steps": [
+        {
+          "in": {
+            "type": "lane.open",
+            "stream": 1,
+            "target": {
+              "kind": "core",
+              "service": "ports"
+            },
+            "initWindow": 1000
+          },
+          "out": [
+            {
+              "type": "lane.ack",
+              "stream": 1,
+              "ok": true,
+              "initWindow": 524288
+            }
+          ]
+        },
+        {
+          "do": "write",
+          "stream": 1,
+          "length": 600,
+          "out": [
+            {
+              "stream": 1,
+              "length": 600
+            }
+          ]
+        },
+        {
+          "in": {
+            "type": "stream.end",
+            "stream": 1
+          },
+          "out": []
+        },
+        {
+          "do": "write",
+          "stream": 1,
+          "length": 100,
+          "out": [
+            {
+              "stream": 1,
+              "length": 100
+            }
+          ]
+        },
+        {
+          "do": "end",
+          "stream": 1,
+          "out": [
+            {
+              "type": "stream.end",
+              "stream": 1
+            }
+          ]
+        },
+        {
+          "in": {
+            "type": "stream.cancel",
+            "stream": 1
+          },
+          "out": []
+        }
+      ]
+    },
+    {
+      "name": "waits for credit and goes on with what it gets",
+      "steps": [
+        {
+          "in": {
+            "type": "lane.open",
+            "stream": 1,
+            "target": {
+              "kind": "core",
+              "service": "ports"
+            },
+            "initWindow": 1000
+          },
+          "out": [
+            {
+              "type": "lane.ack",
+              "stream": 1,
+              "ok": true,
+              "initWindow": 524288
+            }
+          ]
+        },
+        {
+          "do": "write",
+          "stream": 1,
+          "length": 2500,
+          "out": [
+            {
+              "stream": 1,
+              "length": 1000
+            }
+          ]
+        },
+        {
+          "in": {
+            "type": "lane.credit",
+            "stream": 1,
+            "addBytes": 600
+          },
+          "out": [
+            {
+              "stream": 1,
+              "length": 600
+            }
+          ]
+        },
+        {
+          "in": {
+            "type": "lane.credit",
+            "stream": 1,
+            "addBytes": 2000
+          },
+          "out": [
+            {
+              "stream": 1,
+              "length": 900
+            }
+          ]
+        },
+        {
+          "do": "end",
+          "stream": 1,
+          "out": [
+            {
+              "type": "stream.end",
+              "stream": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cuts what it writes into frames",
+      "steps": [
+        {
+          "in": {
+            "type": "lane.open",
+            "stream": 1,
+            "target": {
+              "kind": "core",
+              "service": "ports"
+            },
+            "initWindow": 524288
+          },
+          "out": [
+            {
+              "type": "lane.ack",
+              "stream": 1,
+              "ok": true,
+              "initWindow": 524288
+            }
+          ]
+        },
+        {
+          "do": "write",
+          "stream": 1,
+          "length": 131029,
+          "out": [
+            {
+              "stream": 1,
+              "length": 65512
+            },
+            {
+              "stream": 1,
+              "length": 65512
+            },
+            {
+              "stream": 1,
+              "length": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "gives credit back a quarter of the window at a time",
+      "window": 1000,
+      "steps": [
+        {
+          "in": {
+            "type": "lane.open",
+            "stream": 1,
+            "target": {
+              "kind": "core",
+              "service": "ports"
+            },
+            "initWindow": 1000
+          },
+          "out": [
+            {
+              "type": "lane.ack",
+              "stream": 1,
+              "ok": true,
+              "initWindow": 1000
+            }
+          ]
+        },
+        {
+          "inBytes": {
+            "stream": 1,
+            "length": 700
+          },
+          "out": []
+        },
+        {
+          "do": "consume",
+          "stream": 1,
+          "length": 249,
+          "out": []
+        },
+        {
+          "do": "consume",
+          "stream": 1,
+          "length": 1,
+          "out": [
+            {
+              "type": "lane.credit",
+              "stream": 1,
+              "addBytes": 250
+            }
+          ]
+        },
+        {
+          "do": "consume",
+          "stream": 1,
+          "length": 9999,
+          "out": [
+            {
+              "type": "lane.credit",
+              "stream": 1,
+              "addBytes": 450
+            }
+          ]
+        },
+        {
+          "inBytes": {
+            "stream": 1,
+            "length": 1000
+          },
+          "out": []
+        },
+        {
+          "do": "grant",
+          "stream": 1,
+          "length": 1500,
+          "out": [
+            {
+              "type": "lane.credit",
+              "stream": 1,
+              "addBytes": 1500
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ends a stream whose sender goes past the window",
+      "window": 1000,
+      "steps": [
+        {
+          "in": {
+            "type": "lane.open",
+            "stream": 1,
+            "target": {
+              "kind": "core",
+              "service": "ports"
+            },
+            "initWindow": 1000
+          },
+          "out": [
+            {
+              "type": "lane.ack",
+              "stream": 1,
+              "ok": true,
+              "initWindow": 1000
+            }
+          ]
+        },
+        {
+          "inBytes": {
+            "stream": 1,
+            "length": 1001
+          },
+          "out": [
+            {
+              "type": "stream.cancel",
+              "stream": 1,
+              "error": {
+                "code": "invalid_params",
+                "message": "Peer exceeded receive window on stream 1"
+              }
+            }
+          ]
+        },
+        {
+          "inBytes": {
+            "stream": 1,
+            "length": 1
+          },
+          "out": []
+        }
+      ]
+    },
+    {
+      "name": "ends a stream that gets bytes after its end",
+      "steps": [
+        {
+          "in": {
+            "type": "lane.open",
+            "stream": 1,
+            "target": {
+              "kind": "core",
+              "service": "ports"
+            },
+            "initWindow": 1000
+          },
+          "out": [
+            {
+              "type": "lane.ack",
+              "stream": 1,
+              "ok": true,
+              "initWindow": 524288
+            }
+          ]
+        },
+        {
+          "in": {
+            "type": "stream.end",
+            "stream": 1
+          },
+          "out": []
+        },
+        {
+          "inBytes": {
+            "stream": 1,
+            "length": 1
+          },
+          "out": [
+            {
+              "type": "stream.cancel",
+              "stream": 1,
+              "error": {
+                "code": "invalid_params",
+                "message": "Received bytes after stream.end on stream 1"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ends a stream given more credit than a window holds",
+      "steps": [
+        {
+          "in": {
+            "type": "lane.open",
+            "stream": 1,
+            "target": {
+              "kind": "core",
+              "service": "ports"
+            },
+            "initWindow": 2097152
+          },
+          "out": [
+            {
+              "type": "lane.ack",
+              "stream": 1,
+              "ok": true,
+              "initWindow": 524288
+            }
+          ]
+        },
+        {
+          "in": {
+            "type": "lane.credit",
+            "stream": 1,
+            "addBytes": 1
+          },
+          "out": [
+            {
+              "type": "stream.cancel",
+              "stream": 1,
+              "error": {
+                "code": "invalid_params",
+                "message": "Peer granted credit exceeding maximum window on stream 1"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "refuses ids of its own, ids in use and what it does not know",
+      "steps": [
+        {
+          "in": {
+            "type": "lane.open",
+            "stream": 2,
+            "target": {
+              "kind": "core",
+              "service": "ports"
+            },
+            "initWindow": 1000
+          },
+          "out": [
+            {
+              "type": "lane.ack",
+              "stream": 2,
+              "ok": false,
+              "error": {
+                "code": "invalid_params",
+                "message": "Invalid or duplicate stream id 2"
+              }
+            }
+          ]
+        },
+        {
+          "in": {
+            "type": "lane.open",
+            "stream": 1,
+            "target": {
+              "kind": "core",
+              "service": "ports"
+            },
+            "initWindow": 1000
+          },
+          "out": [
+            {
+              "type": "lane.ack",
+              "stream": 1,
+              "ok": true,
+              "initWindow": 524288
+            }
+          ]
+        },
+        {
+          "in": {
+            "type": "lane.open",
+            "stream": 1,
+            "target": {
+              "kind": "core",
+              "service": "ports"
+            },
+            "initWindow": 1000
+          },
+          "out": [
+            {
+              "type": "lane.ack",
+              "stream": 1,
+              "ok": false,
+              "error": {
+                "code": "invalid_params",
+                "message": "Invalid or duplicate stream id 1"
+              }
+            }
+          ]
+        },
+        {
+          "in": {
+            "type": "lane.open",
+            "stream": 3,
+            "target": {
+              "kind": "core",
+              "service": "shell"
+            },
+            "initWindow": 1000
+          },
+          "out": [
+            {
+              "type": "lane.ack",
+              "stream": 3,
+              "ok": false,
+              "error": {
+                "code": "unsupported",
+                "message": "Unsupported data lane service \"shell\". Please update Kettu on both client and host."
+              }
+            }
+          ]
+        },
+        {
+          "in": {
+            "type": "lane.open",
+            "stream": 5,
+            "target": {
+              "kind": "future"
+            },
+            "initWindow": 1
+          },
+          "out": [
+            {
+              "type": "lane.ack",
+              "stream": 5,
+              "ok": false,
+              "error": {
+                "code": "unsupported",
+                "message": "Unsupported data lane target kind \"future\". Please update Kettu on both client and host."
+              }
+            }
+          ]
+        },
+        {
+          "in": {
+            "type": "lane.open",
+            "stream": 7,
+            "target": {
+              "kind": "core",
+              "service": "ports"
+            },
+            "initWindow": 0
+          },
+          "out": [
+            {
+              "type": "lane.ack",
+              "stream": 7,
+              "ok": false,
+              "error": {
+                "code": "unsupported",
+                "message": "Unsupported or invalid lane.open request (invalid_init_window). Please update Kettu on both client and host."
+              }
+            }
+          ]
+        },
+        {
+          "in": {
+            "type": "lane.open",
+            "stream": 9,
+            "target": {
+              "kind": "core",
+              "service": "/etc"
+            },
+            "initWindow": 1
+          },
+          "out": [
+            {
+              "type": "lane.ack",
+              "stream": 9,
+              "ok": false,
+              "error": {
+                "code": "unsupported",
+                "message": "Unsupported data lane service. Please update Kettu on both client and host."
+              }
+            }
+          ]
+        },
+        {
+          "in": {
+            "type": "lane.open",
+            "stream": 4,
+            "target": {
+              "kind": "future"
+            },
+            "initWindow": 1
+          },
+          "out": []
+        },
+        {
+          "in": {
+            "type": "nonsense"
+          },
+          "out": []
+        }
+      ]
+    },
+    {
+      "name": "takes no more streams than its limit",
+      "maxStreams": 1,
+      "steps": [
+        {
+          "in": {
+            "type": "lane.open",
+            "stream": 1,
+            "target": {
+              "kind": "core",
+              "service": "ports"
+            },
+            "initWindow": 1000
+          },
+          "out": [
+            {
+              "type": "lane.ack",
+              "stream": 1,
+              "ok": true,
+              "initWindow": 524288
+            }
+          ]
+        },
+        {
+          "in": {
+            "type": "lane.open",
+            "stream": 3,
+            "target": {
+              "kind": "core",
+              "service": "ports"
+            },
+            "initWindow": 1000
+          },
+          "out": [
+            {
+              "type": "lane.ack",
+              "stream": 3,
+              "ok": false,
+              "error": {
+                "code": "busy",
+                "message": "Data lane reached maximum concurrent streams"
+              }
+            }
+          ]
+        },
+        {
+          "in": {
+            "type": "stream.cancel",
+            "stream": 1
+          },
+          "out": []
+        },
+        {
+          "in": {
+            "type": "lane.open",
+            "stream": 5,
+            "target": {
+              "kind": "core",
+              "service": "ports"
+            },
+            "initWindow": 1000
+          },
+          "out": [
+            {
+              "type": "lane.ack",
+              "stream": 5,
+              "ok": true,
+              "initWindow": 524288
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "says so when nobody takes the stream",
+      "refuse": true,
+      "steps": [
+        {
+          "in": {
+            "type": "lane.open",
+            "stream": 1,
+            "target": {
+              "kind": "core",
+              "service": "ports"
+            },
+            "initWindow": 1000
+          },
+          "out": [
+            {
+              "type": "lane.ack",
+              "stream": 1,
+              "ok": false,
+              "error": {
+                "code": "unavailable",
+                "message": "Incoming stream was not accepted"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "opens streams of its own with even ids",
+      "steps": [
+        {
+          "do": "open",
+          "target": {
+            "kind": "plugin",
+            "pluginId": "notes",
+            "channel": "main"
+          },
+          "out": [
+            {
+              "type": "lane.open",
+              "stream": 2,
+              "target": {
+                "kind": "plugin",
+                "pluginId": "notes",
+                "channel": "main"
+              },
+              "initWindow": 524288
+            }
+          ]
+        },
+        {
+          "in": {
+            "type": "lane.ack",
+            "stream": 2,
+            "ok": true,
+            "initWindow": 10
+          },
+          "out": []
+        },
+        {
+          "do": "write",
+          "stream": 2,
+          "length": 4,
+          "out": [
+            {
+              "stream": 2,
+              "length": 4
+            }
+          ]
+        },
+        {
+          "do": "cancel",
+          "stream": 2,
+          "out": [
+            {
+              "type": "stream.cancel",
+              "stream": 2
+            }
+          ]
+        },
+        {
+          "do": "open",
+          "target": {
+            "kind": "core",
+            "service": "sync"
+          },
+          "out": [
+            {
+              "type": "lane.open",
+              "stream": 4,
+              "target": {
+                "kind": "core",
+                "service": "sync"
+              },
+              "initWindow": 524288
+            }
+          ]
+        },
+        {
+          "in": {
+            "type": "lane.ack",
+            "stream": 4,
+            "ok": false,
+            "error": {
+              "code": "forbidden",
+              "message": "No"
+            }
+          },
+          "out": []
+        }
+      ]
+    }
+  ]
+}

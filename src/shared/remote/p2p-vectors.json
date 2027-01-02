@@ -1,0 +1,266 @@
+{
+  "comment": "The messages that set up a direct connection, and what each side decides from them. unknownReason is read as a close without a reason. stun: an entry of the region list and the address it is used as, null when it is not one. diagnoses: why an attempt that timed out failed, from the candidates this side gathered and whether it had servers to ask. backoff: how long, in milliseconds, each failure in a row makes the next attempt wait.",
+  "valid": [
+    {
+      "type": "p2p.offer",
+      "id": "a1_-",
+      "sdp": "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"
+    },
+    {
+      "type": "p2p.answer",
+      "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "sdp": "v=0\no=- 1 2 IN IP4 127.0.0.1\ns=-\nt=0 0\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\n"
+    },
+    {
+      "type": "p2p.candidate",
+      "id": "a1",
+      "candidate": "candidate:1 1 UDP 1 192.168.1.8 5000 typ host",
+      "mid": "0"
+    },
+    {
+      "type": "p2p.candidate",
+      "id": "a1",
+      "candidate": "",
+      "mid": ""
+    },
+    {
+      "type": "p2p.close",
+      "id": "a1"
+    },
+    {
+      "type": "p2p.close",
+      "id": "a1",
+      "reason": "symmetric_nat"
+    }
+  ],
+  "invalid": [
+    null,
+    {
+      "type": "p2p.future",
+      "id": "a1"
+    },
+    {
+      "type": "ping",
+      "id": "a1"
+    },
+    {
+      "type": "p2p.close",
+      "id": ""
+    },
+    {
+      "type": "p2p.close",
+      "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "type": "p2p.close",
+      "id": "a/1"
+    },
+    {
+      "type": "p2p.offer",
+      "id": "a1",
+      "sdp": ""
+    },
+    {
+      "type": "p2p.offer",
+      "id": "a1",
+      "sdp": "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n"
+    },
+    {
+      "type": "p2p.offer",
+      "id": "a1",
+      "sdp": "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"
+    },
+    {
+      "type": "p2p.offer",
+      "id": "a1",
+      "sdp": "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n"
+    },
+    {
+      "type": "p2p.offer",
+      "id": "a1",
+      "sdp": "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n"
+    },
+    {
+      "type": "p2p.candidate",
+      "id": "a1",
+      "candidate": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "mid": "0"
+    },
+    {
+      "type": "p2p.candidate",
+      "id": "a1",
+      "candidate": "x",
+      "mid": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "type": "p2p.candidate",
+      "id": "a1",
+      "candidate": "x"
+    }
+  ],
+  "unknownReason": {
+    "message": {
+      "type": "p2p.close",
+      "id": "a1",
+      "reason": "bored"
+    },
+    "read": {
+      "type": "p2p.close",
+      "id": "a1"
+    }
+  },
+  "stun": [
+    {
+      "entry": "stun.example.com:3478",
+      "url": "stun:stun.example.com:3478"
+    },
+    {
+      "entry": " stun:a.example.com:3478 ",
+      "url": "stun:a.example.com:3478"
+    },
+    {
+      "entry": "STUN:B.example.com:1?transport=udp",
+      "url": "stun:B.example.com:1"
+    },
+    {
+      "entry": "stuns:c.example.com:5349",
+      "url": "stuns:c.example.com:5349"
+    },
+    {
+      "entry": "[2001:db8::1]:3478",
+      "url": "stun:[2001:db8::1]:3478"
+    },
+    {
+      "entry": "turn:x.example.com:3478",
+      "url": null
+    },
+    {
+      "entry": "turns:x:1",
+      "url": null
+    },
+    {
+      "entry": "http://x:80",
+      "url": null
+    },
+    {
+      "entry": "x.example.com",
+      "url": null
+    },
+    {
+      "entry": "x.example.com:0",
+      "url": null
+    },
+    {
+      "entry": "x.example.com:65536",
+      "url": null
+    },
+    {
+      "entry": "user@x.example.com:1",
+      "url": null
+    },
+    {
+      "entry": "a b:1",
+      "url": null
+    },
+    {
+      "entry": "",
+      "url": null
+    },
+    {
+      "entry": "stun:",
+      "url": null
+    }
+  ],
+  "select": [
+    {
+      "servers": [],
+      "selected": []
+    },
+    {
+      "servers": ["a.example.com:1", "turn:b.example.com:1", "a.example.com:1", "b.example.com:1"],
+      "selected": ["stun:a.example.com:1", "stun:b.example.com:1"]
+    },
+    {
+      "servers": [
+        "a.example.com:1",
+        "a.example.com:2",
+        "b.example.com:1",
+        "c.example.com:1",
+        "d.example.com:1"
+      ],
+      "selected": ["stun:a.example.com:1", "stun:b.example.com:1", "stun:c.example.com:1"]
+    },
+    {
+      "servers": ["a.example.com:1", "b.example.com:1", "c.example.com:1", "[2001:db8::1]:1"],
+      "selected": ["stun:a.example.com:1", "stun:b.example.com:1", "stun:[2001:db8::1]:1"]
+    },
+    {
+      "servers": ["a.example.com:1", "a.example.com:2", "a.example.com:3", "a.example.com:4"],
+      "selected": ["stun:a.example.com:1", "stun:a.example.com:2", "stun:a.example.com:3"]
+    }
+  ],
+  "diagnoses": [
+    {
+      "candidates": ["candidate:1 1 UDP 1 192.168.1.8 5000 typ host"],
+      "stun": true,
+      "reason": "udp_blocked"
+    },
+    {
+      "candidates": ["candidate:1 1 UDP 1 192.168.1.8 5000 typ host"],
+      "stun": false,
+      "reason": "timeout"
+    },
+    {
+      "candidates": [
+        "candidate:1 1 UDP 1 192.168.1.8 5000 typ host",
+        "candidate:2 1 UDP 1 203.0.113.7 6000 typ srflx raddr 192.168.1.8 rport 5000"
+      ],
+      "stun": true,
+      "reason": "timeout"
+    },
+    {
+      "candidates": [
+        "candidate:2 1 UDP 1 203.0.113.7 6000 typ srflx raddr 192.168.1.8 rport 5000",
+        "candidate:2 1 UDP 1 203.0.113.7 6001 typ srflx raddr 192.168.1.8 rport 5000"
+      ],
+      "stun": true,
+      "reason": "symmetric_nat"
+    },
+    {
+      "candidates": [
+        "candidate:2 1 UDP 1 203.0.113.7 6000 typ srflx raddr 192.168.1.8 rport 5000",
+        "candidate:2 1 UDP 1 203.0.113.7 6001 typ srflx raddr 192.168.1.8 rport 5001"
+      ],
+      "stun": true,
+      "reason": "timeout"
+    },
+    {
+      "candidates": [
+        "candidate:2 1 UDP 1 203.0.113.7 6000 typ srflx ",
+        "candidate:2 1 UDP 1 203.0.113.7 6001 typ srflx "
+      ],
+      "stun": true,
+      "reason": "timeout"
+    },
+    {
+      "candidates": ["candidate:2 1 UDP 1 203.0.113.7 x typ srflx"],
+      "stun": true,
+      "reason": "timeout"
+    },
+    {
+      "candidates": ["candidate:2 1 TCP 1 203.0.113.7 9 typ srflx raddr 192.168.1.8 rport 5000"],
+      "stun": true,
+      "reason": "udp_blocked"
+    }
+  ],
+  "backoff": [
+    {
+      "reasons": [null, null, null, null, null, null, null],
+      "waits": [2000, 4000, 8000, 16000, 32000, 60000, 60000]
+    },
+    {
+      "reasons": ["rate_limited", "timeout"],
+      "waits": [4000, 4000]
+    }
+  ]
+}

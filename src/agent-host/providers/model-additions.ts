@@ -3,10 +3,13 @@
 import {
   PROVIDER_MAX_MODELS,
   PROVIDER_MAX_NAME_CHARS,
+  withProviderModels,
   type ProviderModel,
   type ProviderUpdatePatch,
 } from '@shared/providers'
 import { HostError } from '../errors'
+import { storedModel } from './model-facts'
+import type { StoredProvider } from './stored-file'
 import { validateModel } from './validate'
 
 const MODEL_NAME_LONE_SURROGATE_RE =
@@ -91,4 +94,33 @@ export function appendMissingModels(
     )
   }
   return [...current, ...added]
+}
+
+/**
+ * Merges missing validated models into an existing provider entry and persists the snapshot,
+ * refusing plugin-managed providers and treating all-existing incoming models as a no-op.
+ */
+export async function applyMergedProviderModels(
+  entries: Map<string, StoredProvider>,
+  providerId: string,
+  incoming: readonly ProviderModel[],
+  now: () => number,
+  writeSnapshot: (providerId: string, next: StoredProvider) => Promise<void>,
+): Promise<{ entry: StoredProvider; changed: boolean }> {
+  const current = entries.get(providerId)
+  if (!current) throw new HostError('not_found', `Provider "${providerId}" was not found.`)
+  if (current.kind === 'plugin') {
+    throw new HostError('invalid_params', `Plugin provider "${current.id}" cannot merge models.`)
+  }
+  const merged = appendMissingModels(current.models, incoming)
+  if (!merged) return { entry: current, changed: false }
+  const updated = withProviderModels(structuredClone(current), merged)
+  const next: StoredProvider = {
+    ...updated,
+    models: updated.models.map(storedModel),
+    updatedAt: now(),
+  }
+  await writeSnapshot(providerId, next)
+  entries.set(providerId, next)
+  return { entry: next, changed: true }
 }

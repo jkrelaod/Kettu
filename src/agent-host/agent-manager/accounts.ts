@@ -266,3 +266,77 @@ export function sameLimitsErrorAction(
   if (!a || !b) return false
   return a.kind === b.kind && a.url === b.url && a.learnMoreUrl === b.learnMoreUrl
 }
+
+export type RuntimeAuthState = 'authenticated' | 'unauthenticated' | 'not_required' | 'unknown'
+
+export interface RuntimeAuthStateHost {
+  emit(slot: Slot): void
+  resetLimitsBackoff(slot: Slot): void
+  accountChanged(agentId: Slot['id']): void | Promise<void>
+  scheduleOptionsRefresh(slot: Slot): void
+  guardAuthFlip(slot: Slot, apply: () => void): void
+  noteDroidAuthState?(slot: Slot, state: RuntimeAuthState): boolean | 'stale'
+}
+
+export function runtimeAuthStateHost(
+  host: Pick<RuntimeAuthStateHost, 'emit' | 'scheduleOptionsRefresh' | 'guardAuthFlip'> & {
+    hooks(): { accountChanged(agentId: Slot['id']): void | Promise<void> }
+  },
+  resetLimitsBackoff: (slot: Slot) => void,
+  noteDroidAuthState: (slot: Slot, state: RuntimeAuthState) => boolean | 'stale',
+): RuntimeAuthStateHost {
+  return {
+    emit: (slot) => host.emit(slot),
+    resetLimitsBackoff,
+    accountChanged: (id) => host.hooks().accountChanged(id),
+    scheduleOptionsRefresh: (slot) => host.scheduleOptionsRefresh(slot),
+    guardAuthFlip: (slot, apply) => host.guardAuthFlip(slot, apply),
+    noteDroidAuthState,
+  }
+}
+
+/**
+ * Applies live ACP `auth/status` transitions for any agent slot, delegating only Droid-specific
+ * no-plan/custom-model reconciliation to the optional `noteDroidAuthState` hook.
+ */
+export function handleRuntimeAuthState(
+  host: RuntimeAuthStateHost,
+  slot: Slot,
+  generation: number,
+  state: RuntimeAuthState,
+): void {
+  if (slot.runGeneration !== generation) return
+  const onIdentityChange = (before: ReturnType<typeof accountSnapshot>): void => {
+    if (accountIdentityChanged(before, accountSnapshot(slot))) {
+      host.resetLimitsBackoff(slot)
+      void host.accountChanged(slot.id)
+    }
+  }
+  if (state === 'authenticated' || state === 'not_required') {
+    const before = accountSnapshot(slot)
+    const droidAuth = slot.def.id === 'droid' ? host.noteDroidAuthState?.(slot, state) : undefined
+    if (droidAuth === 'stale') return
+    slot.proxyAuthGuardSeq++
+    slot.proxySuppressedAuth = false
+    slot.signIn = 'signed-in'
+    slot.credentialExpired = false
+    host.emit(slot)
+    onIdentityChange(before)
+    if (droidAuth === true) host.scheduleOptionsRefresh(slot)
+    return
+  }
+  if (state === 'unauthenticated') {
+    host.guardAuthFlip(slot, () => {
+      if (slot.runGeneration !== generation) return
+      const before = accountSnapshot(slot)
+      const droidAuth = slot.def.id === 'droid' ? host.noteDroidAuthState?.(slot, state) : undefined
+      if (droidAuth === 'stale') return
+      if (droidAuth !== true) {
+        slot.signIn = 'required'
+        slot.account = null
+        host.emit(slot)
+      }
+      onIdentityChange(before)
+    })
+  }
+}

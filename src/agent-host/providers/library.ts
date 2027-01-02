@@ -80,7 +80,7 @@ import {
 import { ModelFactsFeed } from './model-facts-feed'
 import { fetchProviderModels, testProviderConnection } from './probe'
 import { createProviderProbeFetch } from './probe-fetch'
-import { appendMissingModels, refuseTakenModelIds } from './model-additions'
+import { applyMergedProviderModels as merge, refuseTakenModelIds } from './model-additions'
 import { markEdits, syncedModels } from './model-edits'
 import {
   READ_RETRY_MS,
@@ -220,6 +220,11 @@ function sameBalanceSpec(
     (left.currency ?? '') === (right.currency ?? '') &&
     left.scale === right.scale
   )
+}
+
+function exactRouteId(preset: ProviderPreset | null, urls: ProviderEndpoints, id: string): string {
+  const match = preset && inferPresetRoute(preset, urls, id)
+  return match && endpointsMatchRoute(urls, match.endpoints) ? match.id : id
 }
 
 function sameEndpoints(a: ProviderEndpoints, b: ProviderEndpoints): boolean {
@@ -956,6 +961,12 @@ export class ProviderLibrary implements ProviderLibraryService {
       }
     }
     for (const stored of this.entries.values()) {
+      const { presetId, routeId, endpoints } = stored
+      if (!stored.followPresetUpdates && presetId && routeId) {
+        const preset = manifest.presets.find((p) => p.id === presetId)
+        if (preset) stored.routeId = exactRouteId(preset, endpoints, routeId)
+        if (stored.routeId !== routeId) healed = true
+      }
       const models = this.catchUpModels(stored)
       if (JSON.stringify(models) === JSON.stringify(stored.models)) continue
       stored.models = models
@@ -1178,7 +1189,9 @@ export class ProviderLibrary implements ProviderLibraryService {
         : null
       const nextRouteId =
         patch.routeId !== undefined
-          ? patch.routeId
+          ? patch.routeId && patch.endpoints
+            ? exactRouteId(preset, nextEndpoints, patch.routeId)
+            : patch.routeId
           : patch.endpoints && preset
             ? (inferredRoute?.id ?? null)
             : (current.routeId ?? null)
@@ -1277,30 +1290,12 @@ export class ProviderLibrary implements ProviderLibraryService {
     return this.toPublicView(updated)
   }
 
-  async mergeModels(
-    providerId: string,
-    incoming: readonly ProviderModel[],
-  ): Promise<ModelProvider> {
+  async mergeModels(id: string, models: readonly ProviderModel[]): Promise<ModelProvider> {
     this.assertWritable()
-    let changed = false
-    const updated = await this.runSerializedWrite(async () => {
-      this.assertWritable()
-      const current = this.entries.get(providerId)
-      if (!current) throw new HostError('not_found', `Provider "${providerId}" was not found.`)
-      const merged = appendMissingModels(current.models, incoming)
-      if (!merged) return current
-      changed = true
-      const next: StoredProvider = {
-        ...withProviderModels(cloneProvider(current), merged),
-        models: merged.map(storedModel),
-        updatedAt: this.now(),
-      }
-      await this.writeEntriesSnapshot(this.withEntry(providerId, next))
-      this.entries.set(providerId, next)
-      return next
-    })
-    if (changed) this.notify()
-    return this.toPublicView(updated)
+    const save = (k: string, v: StoredProvider) => this.writeEntriesSnapshot(this.withEntry(k, v))
+    const r = await this.runSerializedWrite(() => merge(this.entries, id, models, this.now, save))
+    if (r.changed) this.notify()
+    return this.toPublicView(r.entry)
   }
 
   async setKey(providerId: string, apiKey: string): Promise<ModelProvider> {
@@ -1575,7 +1570,7 @@ export class ProviderLibrary implements ProviderLibraryService {
           !(preset && this.isPresetStandardEndpoints(preset, endpoints))
     const routeId =
       typeof item.routeId === 'string' && PROVIDER_ID_RE.test(item.routeId)
-        ? item.routeId
+        ? exactRouteId(preset, endpoints, item.routeId)
         : preset
           ? (inferPresetRoute(preset, endpoints)?.id ?? null)
           : null
@@ -2512,10 +2507,19 @@ export class ProviderLibrary implements ProviderLibraryService {
   }
 
   private withEntry(providerId: string, entry: StoredProvider): StoredProvider[] {
-    const providers = [...this.entries.entries()].map(([id, item]) =>
-      cloneProvider(id === providerId ? entry : item),
-    )
-    if (!this.entries.has(providerId)) providers.push(cloneProvider(entry))
+    const providers: StoredProvider[] = []
+    let replaced = false
+    for (const [id, existing] of this.entries) {
+      if (id === providerId) {
+        providers.push(cloneProvider(entry))
+        replaced = true
+      } else {
+        providers.push(cloneProvider(existing))
+      }
+    }
+    if (!replaced) {
+      providers.push(cloneProvider(entry))
+    }
     return providers
   }
 

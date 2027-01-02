@@ -119,6 +119,7 @@ import {
   isPermanentLimitsError,
   sameLimitsErrorAction,
   sameEmail,
+  runtimeAuthStateHost,
 } from './accounts'
 import {
   isAccountIdentitySwitch,
@@ -135,7 +136,7 @@ import {
   readGrokCliUsage as readGrokCliUsageHelper,
   type GrokCliHost,
 } from './harness-auth-sync'
-import * as droidSync from './droid-config-sync'
+import * as droidFacade from './droid-limits-facade'
 import { liveSessionCount, runInHiddenSession, withHiddenSession } from './hidden-activity'
 import {
   accountMoved,
@@ -984,7 +985,7 @@ export class UsageLimits {
       return
     const now = Date.now()
     const epoch = slot.accountEpoch
-    const ctx = droidSync.droidStoredSignInContext(this.host, slot)
+    const ctx = droidFacade.droidStoredSignInContext(this.host, slot)
     let usage: VendorUsage
     try {
       usage = await reader.read({
@@ -1171,11 +1172,12 @@ export class UsageLimits {
     return config
   }
 
-  readonly droid = droidSync.createDroidLimitsFacade(() => this.host, {
+  readonly droid = droidFacade.createDroidLimitsFacade(() => this.host, {
     signedOut: (s, opts) => this.signedOut(s, opts),
     refreshLimits: (id, opts) => this.refreshLimits(id, opts),
-    resetLimitsBackoff: (s) => this.resetLimitsBackoff(s),
   })
+  authStateHost = () =>
+    runtimeAuthStateHost(this.host, (s) => this.resetLimitsBackoff(s), this.droid.noteAuthState)
 
   zcodeConfigContext(slot: Slot): { env: Env; home: string; platform: Platform } {
     const rawEnv = this.host.startEnv(slot)
@@ -2710,12 +2712,12 @@ export class UsageLimits {
     slot: Slot,
     usage: VendorUsage,
     now: number,
-    options?: droidSync.ApplyVendorUsageOptions,
+    options?: droidFacade.ApplyVendorUsageOptions,
   ): void {
     if (this.host.isOfficialDisabled(slot.id)) return
     const wasRequired = slot.signIn === 'required'
     const beforeAccount = slot.account
-    const prevDroidFlag = slot.def.id === 'droid' ? droidSync.droidPlanFlag(this.host, slot) : null
+    const prevDroidFlag = slot.def.id === 'droid' ? this.droid.planFlag(slot) : null
     const beforeLimits = [...slot.limits.values()]
     if (usage.limits.length > 0 || usage.balances.length > 0) {
       slot.agyLimitsReason = null
